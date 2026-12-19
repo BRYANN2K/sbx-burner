@@ -96,12 +96,19 @@ sbx rm --force lab-preview-103000
 
 If a step fails, for example the app never answers its health path, the command prints the last lines of the app log, removes the sandbox with `sbx rm --force <sandbox>` and exits 4.
 
+Two cases leave the removal to you, and the command says so with the exact `sbx rm --force <sandbox>` to run:
+
+- `sbx rm` itself fails. The sandbox may still run with its port published. The output of the removal is in `logs/remove.log` of the run directory.
+- `sbx create` fails. The sandbox name has a one-second resolution, so the name may belong to another preview started in the same second; the command never removes a sandbox it did not create. Check `sbx ls` for a leftover.
+
+Two previews started in the same second with the same runs directory would share a run directory: the second one is refused with exit 2 before anything runs. Run it again.
+
 | Exit code | Meaning |
 | --- | --- |
 | 0 | The preview is ready (or the dry run printed its plan). |
 | 2 | Refused before anything is created: bad `--host-port`, remote `APP` without `--app-port`, `--app-health` without a leading `/`, runs directory inside the app folder. |
 | 3 | `sbx` is not installed or not on PATH. |
-| 4 | A step failed. The sandbox was removed. |
+| 4 | A step failed. The sandbox was removed, unless the output says it could not be. |
 
 ## JSON output
 

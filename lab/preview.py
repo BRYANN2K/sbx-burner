@@ -199,44 +199,74 @@ def execute_plan(
 
     secrets = plan.app.env_values
     run_dir = plan.run_dir
-    (run_dir / "logs").mkdir(parents=True, exist_ok=True, mode=0o700)
-    plan.workspace.mkdir(parents=True, exist_ok=True)
+    # The run id and the sandbox name have one-second resolution. Claiming the
+    # run directory is atomic: a second preview of the same second stops here,
+    # before it can touch the first one's workspace or sandbox.
+    run_dir.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        run_dir.mkdir(mode=0o700)
+    except FileExistsError:
+        raise Refused(
+            f"{run_dir} already exists: another preview started in the same second "
+            f"(it owns the sandbox {plan.sandbox}). Run the command again."
+        ) from None
+    (run_dir / "logs").mkdir(mode=0o700)
+    plan.workspace.mkdir()
+    # True only once `sbx create` succeeded: the sandbox is then this run's to remove.
     created = False
 
     def safe(text: str) -> str:
         return evidence_mod.redact(text or "", secrets)[0]
 
-    def run_step(step: Step) -> bool:
-        log(f"==> {step.name}: {step.why}")
+    def call(name: str, argv: list[str], timeout: int | None) -> tuple[int, str]:
+        """Run one command, write its log, return its exit code and redacted stderr."""
         try:
-            proc = execute(step.argv, step.timeout)
+            proc = execute(argv, timeout)
             rc, out, err = proc.returncode, proc.stdout, proc.stderr
         except subprocess.TimeoutExpired:
-            rc, out, err = 124, "", f"timed out after {step.timeout}s"
+            rc, out, err = 124, "", f"timed out after {timeout}s"
         except OSError as exc:
             rc, out, err = 127, "", str(exc)
-        (run_dir / "logs" / f"{step.name.replace(':', '_')}.log").write_text(
-            f"$ {shlex.join(step.argv)}\n[exit {rc}]\n--- stdout ---\n{safe(out)}\n--- stderr ---\n{safe(err)}\n", encoding="utf-8"
+        (run_dir / "logs" / f"{name.replace(':', '_')}.log").write_text(
+            f"$ {shlex.join(argv)}\n[exit {rc}]\n--- stdout ---\n{safe(out)}\n--- stderr ---\n{safe(err)}\n", encoding="utf-8"
         )
+        return rc, _tail(safe(err).strip(), 15)
+
+    def run_step(step: Step) -> bool:
+        log(f"==> {step.name}: {step.why}")
+        rc, detail = call(step.name, step.argv, step.timeout)
         if rc != 0:
             log(f"    failed (exit {rc}); see {run_dir / 'logs'}")
-            detail = _tail(safe(err).strip(), 15)
             if detail:
                 log(detail)
         return rc == 0
 
     def remove() -> None:
         log(f"==> remove: the preview failed, removing the sandbox {plan.sandbox}")
-        try:
-            execute(plan.stop, 300)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            log(f"    could not remove the sandbox ({exc}); run: {shlex.join(plan.stop)}")
+        rc, detail = call("remove", plan.stop, 300)
+        if rc != 0:
+            log(
+                f"    could not remove the sandbox (exit {rc}): {plan.sandbox} may still run, "
+                f"with its port published on {plan.url}. Remove it yourself: {shlex.join(plan.stop)}"
+            )
+            if detail:
+                log(detail)
 
+    def not_removed() -> None:
+        log(
+            f"    the sandbox {plan.sandbox} was not removed: `sbx create` did not succeed, so the name may belong "
+            f"to another preview started in the same second. If `sbx ls` shows a leftover of this run, "
+            f"remove it: {shlex.join(plan.stop)}"
+        )
+
+    creating = False
     try:
         for step in plan.steps:
-            if step.name == "create":
-                created = True  # even a failed create may leave a sandbox behind
-            if not run_step(step):
+            creating = step.name == "create"
+            ok = run_step(step)
+            if creating and ok:
+                created = True
+            if not ok:
                 app_log = plan.workspace / ".lab" / "app.log"
                 try:
                     tail = _tail(safe(app_log.read_text(encoding="utf-8", errors="replace")))
@@ -246,11 +276,15 @@ def execute_plan(
                     log(f"--- last lines of the app log ({app_log}) ---\n{tail}")
                 if created:
                     remove()
+                elif creating:
+                    not_removed()
                 return runner.EXIT_RUN_FAILED
     except KeyboardInterrupt:
         log("interrupted")
         if created:
             remove()
+        elif creating:
+            not_removed()
         return runner.EXIT_RUN_FAILED
     return runner.EXIT_OK
 
