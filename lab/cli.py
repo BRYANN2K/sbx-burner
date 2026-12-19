@@ -8,7 +8,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__, approve, evals, lint, probe, runner, sbx, scope_new
+from . import __version__, approve, evals, lint, preview, probe, runner, sbx, scope_new
 from . import scope as scope_mod
 from .recipe import RecipeError, discover, find
 from .sbx import AGENTS
@@ -268,6 +268,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("recipe", help="category/name, or a unique name")
     _add_run_args(p_run)
     p_run.set_defaults(func=lambda a: _run(a.recipe, a))
+
+    p_prev = sub.add_parser("preview", help="start an app in a disposable sandbox, published on 127.0.0.1 only")
+    p_prev.add_argument("app", metavar="APP", help="the app: a local folder or a repo SRC[@REF]")
+    p_prev.add_argument("--app-install", metavar="CMD", help="override the detected install command")
+    p_prev.add_argument("--app-cmd", metavar="CMD", help="override the detected start command")
+    p_prev.add_argument("--app-port", metavar="N", type=int, help="override the detected port (required with a remote APP)")
+    p_prev.add_argument("--app-health", metavar="PATH", help="HTTP path polled until the app answers (default /)")
+    p_prev.add_argument("--app-env", metavar="FILE", help="dotenv file copied to app/.env; values are redacted from the logs")
+    p_prev.add_argument("--with-submodules", action="store_true", help="clone a remote APP with its submodules")
+    p_prev.add_argument("--host-port", metavar="N", type=int, help="port on 127.0.0.1 of this machine (default: the app port)")
+    p_prev.add_argument("--runs-dir", metavar="DIR", type=Path, help="where the run directory is created (default: ./runs)")
+    p_prev.add_argument("--dry-run", action="store_true", help="print the plan and run nothing")
+    p_prev.add_argument(
+        "--json", action="store_true", help="machine-readable output (the plan with --dry-run, the ready preview otherwise)"
+    )
+    p_prev.set_defaults(func=preview.main)
 
     p_list = sub.add_parser("list", help="list recipes")
     p_list.set_defaults(func=_cmd_list)
