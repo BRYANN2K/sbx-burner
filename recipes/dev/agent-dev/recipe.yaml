@@ -8,8 +8,10 @@ variants:
   linux:
     status: beta
     kit: kits/lab-tools
-    # Docker's built-in Debian agent base: git and Python 3 are enough for
-    # tools/devpatch.py. The project's own toolchain is not installed.
+    # tools/devpatch.py needs git and Python 3. debian:stable-slim ships
+    # neither: tools/install.sh adds what is missing with apt (root, and the
+    # install_allow hosts below) before the agent starts, and fails the run
+    # there when it cannot. The project's own toolchain is not installed.
     image: debian:stable-slim
     sbxenv: sbxenv.yaml
   macos:
@@ -33,6 +35,6 @@ run:
     allow: []
     # Opened for the tools step only; closed before the agent starts.
     install_allow:
-      # apt: git and python3, when the base lacks them.
+      # apt: git and python3. Needed on every run whose image lacks them.
       - deb.debian.org:80
       - security.debian.org:80

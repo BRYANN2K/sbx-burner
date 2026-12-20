@@ -91,14 +91,20 @@ $ python3 tools/devpatch.py stats PATCH        # {"files": ["calc.py", "test_cal
 ```
 
 `make` exits 2 when WORKDIR is not the top of a git checkout. It does not
-commit and leaves the index as it is.
+commit and leaves the index as it is. When the patch holds a file named like
+a credential, it names it in a warning on stderr; the JSON and the exit code
+stay the same.
 
 ## Safety
 
 - The target is read-only. The agent never commits to it and never pushes;
   the sandbox holds no git credential.
 - It never reads credentials: no `.env`, key or token file is opened, and
-  none ends up in the patch on purpose. Read the patch before you apply it.
+  none ends up in the patch on purpose. `devpatch.py make` warns on stderr
+  when a patch holds a file named like
+  a credential (`.env`, `*.pem`, `id_rsa`, `.npmrc`...); the agent must take
+  it out. The check goes by file name only: read the patch before you
+  apply it.
 - No dependency is added without the summary saying which and why.
 - The network is closed except for the agent's API host. Nothing is
   downloaded during the task.
@@ -112,20 +118,24 @@ commit and leaves the index as it is.
   `go mod download`) cannot run them here: the run records
   `tests_failed_after: -1` and says why. Vendored or already installed
   dependencies work.
-- The base image has git and Python 3. A project that needs another
-  toolchain to run its tests is in the same case.
+- The sandbox has git and Python 3 and nothing else of a toolchain. A
+  project that needs another one to run its tests is in the same case.
+- git and Python 3 are installed with apt before the agent starts when the
+  image lacks them (`debian:stable-slim` does). That step needs root in the
+  sandbox and `deb.debian.org` and `security.debian.org` on port 80; when
+  it fails, the run stops there and no task is attempted.
 
 ## Variants
 
-- Linux: Docker's built-in Debian agent plus `kits/lab-tools`. git and
-  Python 3 come from the base image; `tools/install.sh` adds them with apt
-  when they are missing.
+- Linux: a Debian image plus `kits/lab-tools`. `tools/install.sh` installs
+  git and Python 3 with apt when the image lacks them, then checks that
+  `devpatch.py` starts.
 - macOS: planned, through macsbx.
 
 ## Licences
 
 | Tool | Licence | How it is used |
 | --- | --- | --- |
-| git | GPL-2.0 | from the base image or apt at run time, executed only |
-| Python 3 | PSF-2.0 | from the base image or apt at run time |
+| git | GPL-2.0 | from the image, or apt before the agent starts; executed only |
+| Python 3 | PSF-2.0 | from the image, or apt before the agent starts |
 | `tools/devpatch.py` | Apache-2.0 | part of this recipe |

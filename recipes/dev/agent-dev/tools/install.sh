@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Tools for dev/agent-dev: git and Python 3, for tools/devpatch.py.
-# Both are in Docker's Debian agent base; apt adds what is missing.
+# A slim Debian image has neither: apt adds what is missing, as root and
+# through the install_allow hosts of recipe.yaml. An image that already has
+# both needs no network here. A failure stops the run before the agent starts.
 # The project's own toolchain and dependencies are not installed here.
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR
