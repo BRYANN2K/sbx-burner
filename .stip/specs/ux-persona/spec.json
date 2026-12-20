@@ -1,0 +1,37 @@
+{
+  "id": "ux-persona",
+  "title": "ux/persona-walkthrough walks a journey as a persona",
+  "type": "feat",
+  "scope": "recipes",
+  "breaking": "",
+  "acceptance": "python3 -m unittest discover -s {dir} -p '*_test.py' -v",
+  "depends_on": [
+    "qa-a11y"
+  ],
+  "files": [
+    "lab/recipe.py",
+    "recipes/ux/persona-walkthrough/**",
+    "recipes.yaml",
+    "README.md",
+    "docs/recipe-format.md",
+    "tests/**"
+  ],
+  "docs": [
+    "docs/recipe-format.md",
+    "README.md"
+  ],
+  "risk": "low",
+  "max_attempts": 6,
+  "max_cost_usd": 10.0,
+  "questions": [],
+  "try": {
+    "command": "python -m lab run ux/persona-walkthrough --target-app /tmp/qa-demo-app --app-cmd 'python3 -m http.server 8000' --app-port 8000 --prompt-file /tmp/PRODUCT.md --dry-run",
+    "scenarios": [
+      "Before: write /tmp/PRODUCT.md with ## Users, ### Persona: Léa, ## MVP and ### Write a note. The dry run prints Plan for ux/persona-walkthrough.",
+      "python recipes/ux/persona-walkthrough/tools/personas.py list /tmp/PRODUCT.md prints Léa and Write a note.",
+      "python -m lab eval ux/persona-walkthrough passes.",
+      "Failure path: a PRODUCT.md without a Persona heading: personas.py list exits 2 and names Persona.",
+      "With sbx login done: drop --dry-run; frictions show as info findings with a screenshot."
+    ]
+  }
+}

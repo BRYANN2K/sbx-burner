@@ -1,11 +1,12 @@
 # Same rules as ../pyproject.toml, with one exception.
-# tests/acceptance/qa-scenarios/ and tests/acceptance/qa-a11y/ are locked by
-# Stip (hash-checked) and were approved with hand-wrapped argument lists that
-# `ruff format` would rewrite. They are still linted; only the format check
-# skips them. Remove this file once the tech lead has formatted those tests.
+# tests/acceptance/qa-scenarios/, tests/acceptance/qa-a11y/ and
+# tests/acceptance/ux-persona/ are locked by Stip (hash-checked) and were
+# approved with hand-wrapped argument lists that `ruff format` would rewrite.
+# They are still linted; only the format check skips them. Remove this file
+# once the tech lead has formatted those tests.
 extend = "../pyproject.toml"
 # Keep `lab` and `tests` first-party for import sorting, as from the root.
 src = [".."]
 
 [format]
-exclude = ["acceptance/qa-scenarios/*.py", "acceptance/qa-a11y/*.py"]
+exclude = ["acceptance/qa-scenarios/*.py", "acceptance/qa-a11y/*.py", "acceptance/ux-persona/*.py"]
