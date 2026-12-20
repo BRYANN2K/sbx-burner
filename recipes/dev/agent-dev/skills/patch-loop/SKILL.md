@@ -48,10 +48,13 @@ Find the test command: the task, then the project's docs, then its files
 `Cargo.toml`, a CI workflow). Prefer the one CI runs.
 
 ```bash
-( cd "$W" && { echo '$ python3 -m unittest -q'; python3 -m unittest -q; echo "exit code: $?"; } ) > "$A/tests-before.txt" 2>&1
+( cd "$W" && { echo '$ python3 -m unittest -q'; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -q; echo "exit code: $?"; } ) > "$A/tests-before.txt" 2>&1
 ```
 
-Count the failing tests from the output: that is `tests_failed_before`. A
+`PYTHONDONTWRITEBYTECODE=1` goes in front of every Python command you run in
+`work/`, this one included: without it `__pycache__` files that the project
+does not ignore land in the patch. Count the failing tests from the output:
+that is `tests_failed_before`. A
 failure that exists before your change is not yours to hide: note it.
 
 If the command cannot start (no toolchain, a download refused), keep the
@@ -72,7 +75,7 @@ output, set the count to `-1`, and look for a smaller command that does run
 ## 5. Test after
 
 ```bash
-( cd "$W" && { echo '$ python3 -m unittest -q'; python3 -m unittest -q; echo "exit code: $?"; } ) > "$A/tests-after.txt" 2>&1
+( cd "$W" && { echo '$ python3 -m unittest -q'; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -q; echo "exit code: $?"; } ) > "$A/tests-after.txt" 2>&1
 ```
 
 Same command as before. Count the failing tests: `tests_failed_after`. If it
@@ -91,8 +94,16 @@ python3 .lab/tools/devpatch.py stats "$A/changes.patch"
 
 Read the list of files: each one is there because the task needed it. A
 file that should not be there (a cache, a stray note) is removed from
-`work/`, then `make` runs again. Check that the patch applies to the target
-as given:
+`work/`, then `make` runs again.
+
+`make` writes `devpatch: warning: PATH is in the patch and looks like a
+credential file` on stderr when the patch holds a `.env`, a key or a token
+file. Read stderr; do not send it to `/dev/null`. Such a file is never delivered: remove it
+from `work/` when you created it (`git -C "$W" checkout -- PATH` when it was
+tracked and you changed it), run `make` again until the warning is gone, and
+name the file in the summary under "Noticed". Do not open it.
+
+Check that the patch applies to the target as given:
 
 ```bash
 rm -rf /tmp/check && git clone -q "$W" /tmp/check && git -C /tmp/check apply --check "$PWD/$A/changes.patch"
@@ -116,8 +127,8 @@ Noticed), `$A/reply.json` when the task asked for a JSON reply, then
 - Running `make` from inside `work/` with a relative OUT: the paths are
   relative to where you run it. Run it from the workspace root.
 - A Python test that ignores an edit made a moment ago: stale bytecode in
-  `__pycache__` (same size, same second). Run the tests with
-  `PYTHONDONTWRITEBYTECODE=1` set from the first run on.
+  `__pycache__` (same size, same second). Every Python command in `work/`
+  runs with `PYTHONDONTWRITEBYTECODE=1`, as in steps 3 and 5.
 - Fixing a test instead of the code, or adding `skip`, to reach `0`.
 - Reporting `tests_failed_after: 0` when the tests did not run: that is `-1`.
 - `pip install`, `npm install`, `go get`: the network is closed. A new

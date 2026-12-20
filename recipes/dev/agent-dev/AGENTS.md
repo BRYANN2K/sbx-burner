@@ -106,7 +106,10 @@ Write `evidence/evidence.json` following `.lab/evidence.schema.json`.
    `python3 .lab/tools/devpatch.py make work evidence/artifacts/changes.patch`,
    never by hand and never edited. It prints
    `{"files": n, "added": n, "removed": n}`. Exit 2 means `work/` is not the
-   top of a git checkout: fix the copy, do not work around the tool. When
+   top of a git checkout: fix the copy, do not work around the tool. A
+   `devpatch: warning:` line on stderr names a file that looks like a
+   credential: take it out of `work/` without opening it and
+   run `make` again; a patch is never delivered with one. When
    you changed nothing the file is empty: keep it and say why in the summary.
 4. `evidence/artifacts/summary.md`, short, with these headings:
    - `## Change`: what you changed and why, by file.
