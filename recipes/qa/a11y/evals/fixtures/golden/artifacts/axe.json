@@ -1,0 +1,69 @@
+[
+  {
+    "testEngine": {"name": "axe-core", "version": "4.10.2"},
+    "testRunner": {"name": "axe"},
+    "testEnvironment": {"userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.6778.33 Safari/537.36", "windowWidth": 1280, "windowHeight": 720, "orientationAngle": 0, "orientationType": "landscape-primary"},
+    "timestamp": "2026-12-20T10:00:00.000Z",
+    "url": "http://localhost:8000/",
+    "toolOptions": {"runOnly": {"type": "tag", "values": ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]}, "resultTypes": ["violations", "incomplete"], "reporter": "v1"},
+    "inapplicable": [],
+    "passes": [],
+    "incomplete": [],
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "tags": ["cat.color", "wcag2aa", "wcag143", "TTv5", "TT13.c", "EN-301-549", "EN-9.1.4.3", "ACT"],
+        "description": "Ensure the contrast between foreground and background colors meets WCAG 2 AA minimum contrast ratio thresholds",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.10/color-contrast?application=axeAPI",
+        "nodes": [
+          {
+            "any": [
+              {
+                "id": "color-contrast",
+                "data": {"fgColor": "#aaaaaa", "bgColor": "#ffffff", "contrastRatio": 2.32, "fontSize": "10.5pt (14px)", "fontWeight": "normal", "messageKey": null, "expectedContrastRatio": "4.5:1"},
+                "relatedNodes": [],
+                "impact": "serious",
+                "message": "Element has insufficient color contrast of 2.32 (foreground color: #aaaaaa, background color: #ffffff, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1"
+              }
+            ],
+            "all": [],
+            "none": [],
+            "impact": "serious",
+            "html": "<p class=\"hint\">Notes are saved on this device only.</p>",
+            "target": ["p.hint"],
+            "failureSummary": "Fix any of the following:\n  Element has insufficient color contrast of 2.32 (foreground color: #aaaaaa, background color: #ffffff, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1"
+          }
+        ]
+      },
+      {
+        "id": "aria-deprecated-role",
+        "impact": "minor",
+        "tags": ["cat.aria", "wcag2a", "wcag131", "EN-301-549", "EN-9.1.3.1"],
+        "description": "Ensure elements do not use deprecated roles",
+        "help": "Deprecated ARIA roles must not be used",
+        "helpUrl": "https://dequeuniversity.com/rules/axe/4.10/aria-deprecated-role?application=axeAPI",
+        "nodes": [
+          {
+            "any": [],
+            "all": [],
+            "none": [
+              {
+                "id": "deprecatedrole",
+                "data": "directory",
+                "relatedNodes": [],
+                "impact": "minor",
+                "message": "The role used is deprecated: directory"
+              }
+            ],
+            "impact": "minor",
+            "html": "<ul role=\"directory\" id=\"notes\">",
+            "target": ["#notes"],
+            "failureSummary": "Fix all of the following:\n  The role used is deprecated: directory"
+          }
+        ]
+      }
+    ]
+  }
+]

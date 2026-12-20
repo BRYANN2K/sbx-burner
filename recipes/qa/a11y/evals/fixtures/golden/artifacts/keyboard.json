@@ -1,0 +1,17 @@
+[
+  {
+    "id": "P1",
+    "path": "/",
+    "url": "http://localhost:8000/",
+    "controls": 2,
+    "tab_order": ["#name", "#save"],
+    "shift_tab_order": ["#save", "#name"],
+    "tab_end": "cycle",
+    "shift_tab_end": "cycle",
+    "unreachable": [],
+    "no_visible_focus": [],
+    "only_with_tab": [],
+    "only_with_shift_tab": [],
+    "trap": null
+  }
+]

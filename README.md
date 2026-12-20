@@ -2,7 +2,7 @@
 
 **burner runs coding agents inside disposable Docker Sandboxes to work through security recipes, and hands you a report with proof.**
 
-- **Recipes.** 11 DevSecOps, 7 pentest and 1 QA recipe: pick one, give it a target and a scope, get findings.
+- **Recipes.** 11 DevSecOps, 7 pentest and 2 QA recipes: pick one, give it a target and a scope, get findings.
 - **Sandboxes.** Each run lives in its own `sbx` VM. Burn it when the run ends, or keep it to look around.
 - **Subscriptions, not API keys.** You sign in once through `sbx run <agent>`. Credentials stay on the host.
 - **One TUI.** Setup, scope, agent, model, plan, live view and reports all happen in `burner`. Every screen has a CLI equivalent.
@@ -80,6 +80,7 @@ Linux variants are beta. macOS variants are planned.
 | devsecops | `pr-security-review` | Reviews a pull request diff; reports only proven issues. |
 | devsecops | `fuzzing` | Fuzzes C and Go harnesses, then dedupes and classifies crashes. |
 | devsecops | `gate` | Runs secrets, SCA, SAST, IaC and licence checks; decides pass or fail. |
+| qa | `a11y` | Checks pages with axe-core (WCAG 2.2 A and AA) and a keyboard pass. |
 | qa | `scenarios` | Plays a spec's try scenarios in a real browser; one verdict per scenario. |
 
 Nine `apple` recipes (iOS audit, Mach-O triage, Xcode CI and others) are planned and need [macsbx](https://github.com/BRYANN2K/macsbx). Details: [docs/roadmap.md](docs/roadmap.md).
@@ -107,6 +108,16 @@ python -m lab run qa/scenarios --target-app ./my-app --app-cmd "python3 -m http.
 ```
 
 The agent starts nothing itself: burner runs the app in the sandbox, the agent drives Chromium through Playwright against it and never edits it. Each scenario gets a verdict, `pass`, `fail` or `blocked`, with the steps taken, a screenshot, the console errors and the failed requests. `report.md` shows `Scenarios: <p> passed, <f> failed, <b> blocked`, `report.json` holds the counts under `metrics`, and each failed scenario is a finding. No scope file is needed for `--target-app`. Details: [recipes/qa/scenarios/RECIPE.md](recipes/qa/scenarios/RECIPE.md).
+
+## Check a page's accessibility
+
+`qa/a11y` runs [axe-core](https://github.com/dequelabs/axe-core) on the pages you list, then walks each one with Tab and Shift+Tab. Put the paths in a JSON file, `{"pages": ["/", "/settings"]}` or a plain list, and point the recipe at the app. Without the file it checks `/`.
+
+```sh
+python -m lab run qa/a11y --target-app ./my-app --app-cmd "python3 -m http.server 8000" --app-port 8000 --prompt-file pages.json
+```
+
+burner runs the app in the sandbox; the agent opens each page in Chromium through Playwright, reads it and never edits it. Each critical or serious violation is a finding with its rule id, its selector, its impact and a screenshot. Moderate and minor ones are counted only. `report.json` holds the counts under `metrics`: `a11y_critical`, `a11y_serious`, `a11y_moderate`, `a11y_minor` (violating elements, not rules) and `a11y_pages`. Controls the keyboard cannot reach, or that show no focus, come back as hypotheses for a human to check. axe-core finds only what a rule can see, about a third of WCAG issues: a clean run is not a conformance claim. Playwright and axe-core are fixed by version, not yet by content hash: the install step warns about it and prints the image digest and the tarball's sha512 to record in `tools/install.sh`. No scope file is needed for `--target-app`. Details: [recipes/qa/a11y/RECIPE.md](recipes/qa/a11y/RECIPE.md).
 
 ## Preview a pull request
 

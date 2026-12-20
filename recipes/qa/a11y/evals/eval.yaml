@@ -1,0 +1,57 @@
+# Checks that a run of this recipe produced its evidence.
+#   python -m lab eval qa/a11y                 # golden fixture (CI)
+#   python -m lab eval qa/a11y --run runs/<id> # a real run
+# The golden files are hand-written to the contract (evals never start a
+# target or a browser): a run on a small notes app at localhost:8000 with
+# one page, one serious violation and one minor.
+description: >-
+  The agent listed the page, ran axe-core through Playwright on it, kept the
+  raw results, counted the violating elements by impact, and reported the
+  serious violation as a finding with its rule, its selector and a
+  screenshot; the minor one is in the counts only.
+fixture: fixtures/golden
+checks:
+  - type: tool_ran
+    name: playwright
+  - type: tool_ran
+    name: axe-core
+  - type: tool_ran
+    name: a11y
+  - type: artifact_exists
+    path: artifacts/axe.json
+  - type: artifact_contains
+    path: artifacts/axe.json
+    pattern: '"impact":\s*"serious"'
+  - type: artifact_contains
+    path: artifacts/axe.json
+    pattern: '"impact":\s*"minor"'
+  - type: artifact_exists
+    path: artifacts/keyboard.json
+  - type: artifact_exists
+    path: artifacts/P1.png
+  - type: artifact_exists
+    path: artifacts/P1-color-contrast.png
+  - type: metric
+    name: a11y_serious
+    equals: 1
+  - type: metric
+    name: a11y_critical
+    equals: 0
+  - type: metric
+    name: a11y_moderate
+    equals: 0
+  - type: metric
+    name: a11y_minor
+    equals: 1
+  - type: metric
+    name: a11y_pages
+    equals: 1
+  # One finding: the serious violation, with its selector, and nothing else.
+  - type: min_findings
+    count: 1
+    where: {id: "A11Y-P1-color-contrast", rule: color-contrast, tool: axe-core, location: 'p\.hint', severity: medium}
+  - type: max_findings
+    count: 1
+  - type: report_contains
+    text: "p.hint"
+  - type: no_demotions

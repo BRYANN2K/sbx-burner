@@ -1,0 +1,35 @@
+{
+  "id": "qa-a11y",
+  "title": "qa/a11y checks pages with axe-core and the keyboard",
+  "type": "feat",
+  "scope": "recipes",
+  "breaking": "",
+  "acceptance": "python3 -m unittest discover -s {dir} -p '*_test.py' -v",
+  "depends_on": [
+    "qa-scenarios"
+  ],
+  "files": [
+    "recipes/qa/a11y/**",
+    "recipes.yaml",
+    "README.md",
+    "docs/recipe-format.md",
+    "tests/**"
+  ],
+  "docs": [
+    "README.md"
+  ],
+  "risk": "low",
+  "max_attempts": 6,
+  "max_cost_usd": 10.0,
+  "questions": [],
+  "try": {
+    "command": "python -m lab run qa/a11y --target-app /tmp/qa-demo-app --app-cmd 'python3 -m http.server 8000' --app-port 8000 --prompt-file /tmp/a11y-pages.json --dry-run",
+    "scenarios": [
+      "Before: mkdir -p /tmp/qa-demo-app && echo '<button></button>' > /tmp/qa-demo-app/index.html; echo '{\"pages\":[\"/\"]}' > /tmp/a11y-pages.json. The dry run prints Plan for qa/a11y and runs nothing.",
+      "python -m lab eval qa/a11y passes.",
+      "python recipes/qa/a11y/tools/a11y.py pages /tmp/a11y-pages.json prints /.",
+      "Failure path: echo '[\"settings\"]' > /tmp/a11y-bad.json; a11y.py pages /tmp/a11y-bad.json exits 2 with a message.",
+      "With sbx login done: drop --dry-run; the report has a serious button-name finding with its selector."
+    ]
+  }
+}
