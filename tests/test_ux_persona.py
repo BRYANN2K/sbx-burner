@@ -2,11 +2,16 @@
 
 import importlib.util
 import json
+import os
+import re
+import shutil
+import subprocess
+import textwrap
 from pathlib import Path
 
 import pytest
 
-from lab import recipe
+from lab import recipe, runner
 
 ROOT = Path(__file__).resolve().parent.parent
 RECIPE = ROOT / "recipes" / "ux" / "persona-walkthrough"
@@ -191,3 +196,141 @@ def test_usage_on_a_bad_command(tool, capsys):
     assert tool.main(["plan", "x"]) == 2
     assert "usage" in capsys.readouterr().err
 
+
+def test_the_golden_fixture_agrees_with_the_tool(tool):
+    golden = RECIPE / "evals" / "fixtures" / "golden"
+    evidence = json.loads((golden / "evidence.json").read_text(encoding="utf-8"))
+    walks = json.loads((golden / "artifacts" / "walks.json").read_text(encoding="utf-8"))
+    assert tool.summarize(walks) == evidence["metrics"]
+    listed = tool.list_items((golden / "artifacts" / "PRODUCT.md").read_text(encoding="utf-8"))
+    assert json.loads((golden / "artifacts" / "personas.json").read_text(encoding="utf-8")) == listed
+    assert [(w["persona"], w["journey"]) for w in walks] == [(p["name"], j["name"]) for p in listed["personas"] for j in listed["journeys"]]
+    assert [f["severity"] for f in evidence["findings"]] == ["info"] * sum(len(w["frictions"]) for w in walks)
+    for w in walks:
+        for f in w["frictions"]:
+            assert (golden / f["screenshot"]).is_file()
+
+
+# --- the recipe's texts -------------------------------------------------------
+
+
+def recipe_texts() -> dict[str, str]:
+    names = ("AGENTS.md", "RECIPE.md", "recipe.yaml", "skills/play-persona/SKILL.md", "tools/install.sh")
+    return {name: (RECIPE / name).read_text(encoding="utf-8") for name in names}
+
+
+def test_every_text_names_the_image_the_install_pulls():
+    texts = recipe_texts()
+    version = texts["tools/install.sh"].split("PLAYWRIGHT_VERSION=")[1].split()[0]
+    for name in ("AGENTS.md", "RECIPE.md", "recipe.yaml", "skills/play-persona/SKILL.md"):
+        assert f"playwright/python:v{version}-noble" in texts[name], name
+
+
+def test_the_texts_say_the_findings_inform_only():
+    texts = recipe_texts()
+    readme = " ".join(texts["RECIPE.md"].split())
+    assert "The persona is played by a model, not by a real user. Its findings inform only." in readme
+    for name in ("AGENTS.md", "skills/play-persona/SKILL.md"):
+        assert "severity `info`" in texts[name], name
+        assert "never" in texts[name].lower(), name
+
+
+def test_the_recipe_takes_an_app_or_a_url_and_needs_no_scope_for_an_app():
+    loaded = recipe.load(RECIPE)
+    assert loaded.run["target"] == "required"
+    assert loaded.targets == ["app", "url"]
+    assert loaded.config["scope"] == "optional"
+    assert loaded.network_allow == []
+
+
+def skill_block(marker: str) -> str:
+    """The body of the skill's code block that holds `marker`, without its indentation."""
+    skill = (RECIPE / "skills" / "play-persona" / "SKILL.md").read_text(encoding="utf-8")
+    for block in re.findall(r"^( *)```\w+\n(.*?)^\1```", skill, re.S | re.M):
+        if marker in block[1]:
+            return textwrap.dedent(block[1])
+    raise AssertionError(f"no code block with {marker!r} in the skill")
+
+
+@pytest.mark.parametrize("notes_before", [[], [{"source": "prompt", "text": "Walk slowly."}]])
+def test_the_skill_gets_product_md_back_out_of_the_runner_task_md(tmp_path, notes_before):
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "index.html").write_text("<h1>notes</h1>\n", encoding="utf-8")
+    notes = [*notes_before, {"source": "file:PRODUCT.md", "text": PRODUCT}, {"source": "prompt", "text": "Thanks."}]
+    plan = runner.build_plan(
+        recipe.load(RECIPE),
+        runs_dir=tmp_path / "runs",
+        target_app=str(app),
+        app_cmd="python3 -m http.server 8000",
+        app_port=8000,
+        operator_notes=notes,
+    )
+    work = tmp_path / "ws"
+    work.mkdir()
+    (work / "TASK.md").write_text(runner.task_markdown(plan), encoding="utf-8")
+    script = skill_block('open("TASK.md"')
+    assert script.startswith("mkdir -p evidence/artifacts\n")
+    proc = subprocess.run(["bash", "-c", script], cwd=work, capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    assert (work / "evidence" / "artifacts" / "PRODUCT.md").read_text(encoding="utf-8") == PRODUCT
+
+
+def test_the_skill_scripts_are_python(tmp_path):
+    for marker in ("launch_persistent_context", "connect_over_cdp"):
+        compile(skill_block(marker), marker, "exec")
+
+
+# --- tools/install.sh, with docker stubbed -----------------------------------
+
+
+def run_install(tmp_path, digest: str = "") -> subprocess.CompletedProcess:
+    """Run install.sh in a fake workspace where docker only logs its arguments."""
+    tools = tmp_path / "ws" / ".lab" / "tools"
+    tools.mkdir(parents=True)
+    script = (RECIPE / "tools" / "install.sh").read_text(encoding="utf-8")
+    assert '\nPLAYWRIGHT_DIGEST=""\n' in script
+    script = script.replace('\nPLAYWRIGHT_DIGEST=""\n', f'\nPLAYWRIGHT_DIGEST="{digest}"\n')
+    (tools / "install.sh").write_text(script, encoding="utf-8")
+    shutil.copy2(ROOT / "kits" / "lab-tools" / "lab-install.sh", tools)
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (stubs / "docker").write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path}/docker.log"\n', encoding="utf-8")
+    (stubs / "docker").chmod(0o755)
+    env = dict(os.environ, PATH=f"{stubs}{os.pathsep}{os.environ['PATH']}")
+    return subprocess.run(["bash", str(tools / "install.sh")], cwd=tmp_path / "ws", env=env, capture_output=True, text=True, timeout=60)
+
+
+needs_bash = pytest.mark.skipif(shutil.which("bash") is None, reason="bash missing")
+IMAGE = "mcr.microsoft.com/playwright/python"
+
+
+@needs_bash
+def test_install_pulls_the_image_by_tag_and_says_the_digest_is_not_recorded(tmp_path):
+    proc = run_install(tmp_path)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    log = (tmp_path / "docker.log").read_text(encoding="utf-8")
+    assert f"pull --quiet {IMAGE}:v1.49.1-noble" in log
+    assert 'image inspect --format {{.Id}} {{join .RepoDigests " "}}' in log
+    assert "PLAYWRIGHT_DIGEST is not recorded: the image is pinned by tag only" in proc.stderr
+    manifest = (tmp_path / "ws" / ".lab" / "tools-installed.tsv").read_text(encoding="utf-8")
+    assert "playwright\t1.49.1\tApache-2.0" in manifest
+
+
+@needs_bash
+def test_install_pulls_a_recorded_digest_and_names_it_with_the_tag(tmp_path):
+    digest = "sha256:" + "ab" * 32
+    proc = run_install(tmp_path, digest)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    log = (tmp_path / "docker.log").read_text(encoding="utf-8").splitlines()
+    assert f"pull --quiet {IMAGE}@{digest}" in log
+    assert f"tag {IMAGE}@{digest} {IMAGE}:v1.49.1-noble" in log
+    assert "is not recorded" not in proc.stderr
+
+
+@needs_bash
+def test_install_refuses_a_digest_that_is_not_a_sha256(tmp_path):
+    proc = run_install(tmp_path, "sha256:abc")
+    assert proc.returncode != 0
+    assert "PLAYWRIGHT_DIGEST must be" in proc.stderr
+    assert not (tmp_path / "docker.log").exists()

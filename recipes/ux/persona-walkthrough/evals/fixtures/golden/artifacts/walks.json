@@ -1,0 +1,17 @@
+[
+  {
+    "id": "W1",
+    "persona": "Léa",
+    "journey": "Write a note",
+    "completed": false,
+    "steps": 3,
+    "frictions": [
+      {
+        "step": 3,
+        "quote": "J'ai écrit ma recette, mais où est le bouton pour l'enregistrer ?",
+        "screenshot": "artifacts/W1-S3.png"
+      }
+    ],
+    "note": "She stopped after step 3: the only way to save is an icon button without a word on it, which she does not take for a button."
+  }
+]

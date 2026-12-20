@@ -1,0 +1,51 @@
+# Checks that a run of this recipe produced its evidence.
+#   python -m lab eval ux/persona-walkthrough                 # golden fixture (CI)
+#   python -m lab eval ux/persona-walkthrough --run runs/<id> # a real run
+# The golden files are hand-written to the contract (evals never start a
+# target or a browser, and the screenshot is a flat placeholder): a run on a
+# small notes app at localhost:8000 with one persona and one journey. The
+# persona gives up after three steps, with one friction.
+description: >-
+  The agent listed the persona and the journey of PRODUCT.md, walked the
+  journey as the persona in Chromium through Playwright, recorded that she
+  did not finish, her steps and her one friction with its step, quote and
+  screenshot, and reported that friction as one finding of severity info.
+fixture: fixtures/golden
+checks:
+  - type: tool_ran
+    name: personas
+  - type: tool_ran
+    name: playwright
+  - type: artifact_exists
+    path: artifacts/walks.json
+  - type: artifact_contains
+    path: artifacts/walks.json
+    pattern: '"completed":\s*false'
+  - type: artifact_contains
+    path: artifacts/walks.json
+    pattern: '"quote":\s*"[^"]+"'
+  - type: artifact_contains
+    path: artifacts/personas.json
+    pattern: '"personas":\s*\[\{"name"'
+  - type: artifact_exists
+    path: artifacts/W1-steps.txt
+  - type: artifact_exists
+    path: artifacts/W1-S3.png
+  - type: metric
+    name: walks
+    equals: 1
+  - type: metric
+    name: walks_completed
+    equals: 0
+  - type: metric
+    name: frictions
+    equals: 1
+  # One finding: the friction, with the severity info, and nothing else.
+  - type: min_findings
+    count: 1
+    where: {id: "UX-W1-F1", severity: info, rule: "W1", tool: playwright}
+  - type: max_findings
+    count: 1
+  - type: summary_matches
+    pattern: 'inform only'
+  - type: no_demotions

@@ -142,6 +142,13 @@ recipes:
     risk: low
     status: beta
     variants: {linux: beta, macos: planned}
+  - path: recipes/ux/persona-walkthrough
+    name: persona-walkthrough
+    category: ux
+    summary: "Walk the product's journeys as each of its personas in a real browser; each friction is an info finding with its step, a quote and a screenshot."
+    risk: low
+    status: beta
+    variants: {linux: beta, macos: planned}
   - path: recipes/apple/ios-app-audit
     name: ios-app-audit
     category: apple
