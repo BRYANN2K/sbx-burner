@@ -104,6 +104,10 @@ type Options struct {
 
 // Check runs every check. It never fails fast: the user gets the full list.
 // Machine lines come in install order, each with the actions that fix it.
+// appleOnlyDetail is the runtime line when Apple container runs and no Docker
+// engine answers: the kit builds would fail at the run's create step.
+const appleOnlyDetail = "Apple container is running, but recipe kits are built with docker buildx, which needs a Docker engine (colima or Docker Desktop)"
+
 func Check(ctx context.Context, o Options) []Result {
 	real := o.LookPath == nil
 	if o.Run == nil {
@@ -155,8 +159,9 @@ func Check(ctx context.Context, o Options) []Result {
 		}
 	}
 
-	// Host container runtime: Docker (Docker Desktop or colima), else Apple
-	// container. sbx builds the recipe kits through it.
+	// Host container runtime: a Docker engine (colima or Docker Desktop). sbx
+	// builds the recipe kits with docker buildx, which needs one; Apple
+	// container alone does not build them.
 	dockerUp := false
 	if has("docker") {
 		if v, err := o.Run(ctx, "docker", "info", "--format", "{{.ServerVersion}}"); err == nil {
@@ -164,13 +169,23 @@ func Check(ctx context.Context, o Options) []Result {
 			out = append(out, res("runtime", "Host container runtime", OK, "docker "+firstLine(v, nil), ""))
 		}
 	}
+	appleUp := false
 	if !dockerUp && has("container") {
-		if _, err := o.Run(ctx, "container", "system", "status"); err == nil {
-			out = append(out, res("runtime", "Host container runtime", OK, "Apple container", ""))
-			dockerUp = true
-		}
+		_, err := o.Run(ctx, "container", "system", "status")
+		appleUp = err == nil
 	}
-	if !dockerUp {
+	switch {
+	case dockerUp:
+	case appleUp:
+		var engines []string
+		if has("colima") {
+			engines = append(engines, "colima")
+		}
+		if o.Exists("/Applications/Docker.app") {
+			engines = append(engines, "docker-desktop")
+		}
+		out = append(out, with(res("runtime", "Host container runtime", Warn, appleOnlyDetail, "colima start"), env.engineActions(engines)...))
+	default:
 		detail := "none running (needed to build recipe kits)"
 		var installed []string
 		if has("colima") {

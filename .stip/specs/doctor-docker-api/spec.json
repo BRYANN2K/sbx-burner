@@ -1,0 +1,32 @@
+{
+  "id": "doctor-docker-api",
+  "title": "warn when no Docker engine can build the recipe kits",
+  "type": "fix",
+  "scope": "doctor",
+  "breaking": "",
+  "acceptance": "python3 -m unittest discover -s {dir} -p '*_test.py' -v",
+  "depends_on": [],
+  "files": [
+    "internal/doctor/**",
+    "internal/tui/**",
+    "cmd/burner/**",
+    "docs/getting-started.md",
+    "tests/**"
+  ],
+  "docs": [
+    "docs/getting-started.md"
+  ],
+  "risk": "low",
+  "max_attempts": 6,
+  "max_cost_usd": 10.0,
+  "questions": [],
+  "try": {
+    "command": "colima stop && burner doctor; colima start && burner doctor",
+    "scenarios": [
+      "With colima stopped and Apple container running: the runtime line is a warning that names docker buildx and offers colima start.",
+      "After colima start: the runtime line is ok with docker <version>.",
+      "The setup screen shows the same warning and its colima action.",
+      "Failure path: with neither colima nor Apple container running, the line is the same warning as before."
+    ]
+  }
+}

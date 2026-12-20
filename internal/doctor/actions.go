@@ -172,6 +172,28 @@ func (e machineEnv) runtimeActions(installed []string) []Action {
 	}
 }
 
+// engineActions starts an installed Docker engine (colima, Docker Desktop),
+// or offers to install colima when none is. It never offers Apple container,
+// which does not build the recipe kits.
+func (e machineEnv) engineActions(installed []string) []Action {
+	if e.goos != "darwin" {
+		return []Action{{Label: "install Docker Engine", URL: engineDocs}}
+	}
+	var out []Action
+	for _, rt := range installed {
+		switch rt {
+		case "colima":
+			out = append(out, Action{Label: "colima", Argv: []string{"colima", "start"}})
+		case "docker-desktop":
+			out = append(out, Action{Label: "Docker Desktop", Argv: []string{"open", "-a", "Docker"}, Note: "check again once Docker Desktop says it is running"})
+		}
+	}
+	if len(out) > 0 {
+		return out
+	}
+	return []Action{e.brewSh("colima", `"$brew" install colima docker && colima start`, "")}
+}
+
 // buildxInstall installs the docker-buildx formula and links it where the
 // docker CLI looks for plugins, then shows `docker buildx version`.
 func (e machineEnv) buildxInstall(withDocker bool) Action {

@@ -111,21 +111,47 @@ func TestRegistryLoginsNamesOnly(t *testing.T) {
 	}
 }
 
-func TestAppleContainerCountsAsRuntime(t *testing.T) {
-	res := Check(context.Background(), Options{
-		LookPath: found,
-		Agents:   []string{"claude"},
-		Run: fake(map[string]string{
-			"sbx version":                               "sbx 0.48.0",
-			"container system status":                   "running",
-			"sbx secret ls --service anthropic --quiet": "k",
-			"gh auth status --active":                   "ok",
-		}),
-	})
-	for _, r := range res {
-		if r.ID == "runtime" && (r.Level != OK || r.Detail != "Apple container") {
-			t.Fatalf("got %+v", r)
+func appleOnly(t *testing.T, names ...string) Result {
+	t.Helper()
+	look := func(n string) (string, error) {
+		for _, x := range names {
+			if n == x {
+				return "/opt/homebrew/bin/" + n, nil
+			}
 		}
+		return "", errors.New("missing")
+	}
+	res := Check(context.Background(), Options{
+		LookPath: look,
+		GOOS:     "darwin",
+		Exists:   func(p string) bool { return p == "/opt/homebrew/bin/brew" },
+		Run: func(_ context.Context, name string, args ...string) (string, error) {
+			if name+" "+strings.Join(args, " ") == "container system status" {
+				return "running", nil
+			}
+			return "", errors.New("down")
+		},
+	})
+	return byID(res, "runtime")
+}
+
+func TestAppleContainerAloneIsAWarning(t *testing.T) {
+	rt := appleOnly(t, "docker", "container", "colima")
+	if rt.Level != Warn || rt.Detail != appleOnlyDetail || rt.Fix != "colima start" {
+		t.Fatalf("got %+v", rt)
+	}
+	if len(rt.Actions) != 1 || strings.Join(rt.Actions[0].Argv, " ") != "colima start" {
+		t.Fatalf("actions %+v", rt.Actions)
+	}
+}
+
+func TestAppleContainerAloneOffersToInstallColima(t *testing.T) {
+	rt := appleOnly(t, "container")
+	if rt.Level != Warn || len(rt.Actions) != 1 || rt.Actions[0].Label != "colima" {
+		t.Fatalf("got %+v", rt)
+	}
+	if got := strings.Join(rt.Actions[0].Argv, " "); !strings.Contains(got, "install colima docker && colima start") || strings.Contains(got, "container system start") {
+		t.Fatalf("argv %q", got)
 	}
 }
 
