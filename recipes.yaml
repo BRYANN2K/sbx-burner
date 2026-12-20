@@ -128,10 +128,24 @@ recipes:
     risk: low
     status: beta
     variants: {linux: beta, macos: planned}
+  - path: recipes/qa/a11y
+    name: a11y
+    category: qa
+    summary: "Check the pages of the user's app with axe-core (WCAG 2.2 A and AA) and a keyboard pass; one finding per critical or serious violation."
+    risk: low
+    status: beta
+    variants: {linux: beta, macos: planned}
   - path: recipes/qa/scenarios
     name: scenarios
     category: qa
     summary: "Play a spec's try scenarios in a real browser against the user's app; one verdict per scenario with steps, a screenshot and browser errors."
+    risk: low
+    status: beta
+    variants: {linux: beta, macos: planned}
+  - path: recipes/ux/persona-walkthrough
+    name: persona-walkthrough
+    category: ux
+    summary: "Walk the product's journeys as each of its personas in a real browser; each friction is an info finding with its step, a quote and a screenshot."
     risk: low
     status: beta
     variants: {linux: beta, macos: planned}

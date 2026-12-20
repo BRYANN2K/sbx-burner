@@ -1,0 +1,73 @@
+{
+  "schema_version": "1",
+  "recipe": "ux/persona-walkthrough",
+  "summary": "1 walk played in Chromium (Playwright 1.49.1) against http://localhost:8000: 0 completed, 1 friction. W1, Léa on \"Write a note\", stopped after step 3: she typed her recipe and found no button she could read to save it. The personas were played by a model: these findings inform only.",
+  "tools_run": [
+    {
+      "name": "personas",
+      "version": "1",
+      "command": "python3 .lab/tools/personas.py list evidence/artifacts/PRODUCT.md",
+      "exit_code": 0,
+      "output": "artifacts/personas.json"
+    },
+    {
+      "name": "playwright",
+      "version": "1.49.1",
+      "command": "docker run -d --rm --name lab-walk --network host --ipc=host -e LAB_TARGET_URL=http://localhost:8000 -e WALK_VIEWPORT=390x844 -e WALK_LANG=fr-FR -v $PWD/evidence:/evidence mcr.microsoft.com/playwright/python:v1.49.1-noble python3 /evidence/artifacts/browser.py",
+      "exit_code": 0,
+      "output": "artifacts/W1-steps.txt"
+    },
+    {
+      "name": "personas",
+      "version": "1",
+      "command": "python3 .lab/tools/personas.py summarize evidence/artifacts/walks.json",
+      "exit_code": 0
+    }
+  ],
+  "findings": [
+    {
+      "id": "UX-W1-F1",
+      "title": "Léa, Write a note: she finds no way to save her note",
+      "severity": "info",
+      "target": "http://localhost:8000/new",
+      "tool": "playwright",
+      "rule": "W1",
+      "description": "Léa has low digital ease and uses a phone for messages and photos only. At step 3 of \"Write a note\" she has typed a title and a text. The screen shows the two fields and, in the top bar, an icon of a floppy disk with no word on it; no control reads \"Save\" or \"Enregistrer\". She does not take the icon for a button, finds no way forward and, with low patience, gives up. She would say: \"J'ai écrit ma recette, mais où est le bouton pour l'enregistrer ?\" This is the reading of a model playing the persona, not of a real user.",
+      "proof": {
+        "poc": "1. click the button \"New note\"\n2. fill the field labelled \"Title\" with \"Tarte aux pommes\"\n3. fill the field labelled \"Text\" with \"Pommes, beurre, sucre.\"",
+        "artifacts": [
+          "artifacts/W1-S3.png",
+          "artifacts/walks.json"
+        ]
+      }
+    }
+  ],
+  "hypotheses": [],
+  "artifacts": [
+    {
+      "path": "artifacts/PRODUCT.md",
+      "description": "The PRODUCT.md given with --prompt-file"
+    },
+    {
+      "path": "artifacts/personas.json",
+      "description": "The personas and journeys read from PRODUCT.md"
+    },
+    {
+      "path": "artifacts/walks.json",
+      "description": "One entry per walk: persona, journey, completed, steps, frictions, note"
+    },
+    {
+      "path": "artifacts/W1-steps.txt",
+      "description": "The steps Léa took on \"Write a note\""
+    },
+    {
+      "path": "artifacts/W1-S3.png",
+      "description": "What Léa saw after step 3, where she gave up"
+    }
+  ],
+  "metrics": {
+    "walks": 1,
+    "walks_completed": 0,
+    "frictions": 1
+  }
+}

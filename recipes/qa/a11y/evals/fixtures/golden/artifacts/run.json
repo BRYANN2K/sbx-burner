@@ -1,0 +1,14 @@
+[
+  {
+    "id": "P1",
+    "path": "/",
+    "url": "http://localhost:8000/",
+    "status": "checked",
+    "screenshot": "artifacts/P1.png",
+    "finding_screenshots": {"color-contrast": "artifacts/P1-color-contrast.png"},
+    "final_url": "http://localhost:8000/",
+    "http_status": 200,
+    "title": "Notes",
+    "axe_version": "4.10.2"
+  }
+]

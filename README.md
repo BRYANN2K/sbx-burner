@@ -2,7 +2,7 @@
 
 **burner runs coding agents inside disposable Docker Sandboxes to work through security recipes, and hands you a report with proof.**
 
-- **Recipes.** 11 DevSecOps, 7 pentest and 1 QA recipe: pick one, give it a target and a scope, get findings.
+- **Recipes.** 11 DevSecOps, 7 pentest and 2 QA recipes: pick one, give it a target and a scope, get findings.
 - **Sandboxes.** Each run lives in its own `sbx` VM. Burn it when the run ends, or keep it to look around.
 - **Subscriptions, not API keys.** You sign in once through `sbx run <agent>`. Credentials stay on the host.
 - **One TUI.** Setup, scope, agent, model, plan, live view and reports all happen in `burner`. Every screen has a CLI equivalent.
@@ -80,7 +80,9 @@ Linux variants are beta. macOS variants are planned.
 | devsecops | `pr-security-review` | Reviews a pull request diff; reports only proven issues. |
 | devsecops | `fuzzing` | Fuzzes C and Go harnesses, then dedupes and classifies crashes. |
 | devsecops | `gate` | Runs secrets, SCA, SAST, IaC and licence checks; decides pass or fail. |
+| qa | `a11y` | Checks pages with axe-core (WCAG 2.2 A and AA) and a keyboard pass. |
 | qa | `scenarios` | Plays a spec's try scenarios in a real browser; one verdict per scenario. |
+| ux | `persona-walkthrough` | Walks the product's journeys as each of its personas; each friction is an `info` finding. |
 
 Nine `apple` recipes (iOS audit, Mach-O triage, Xcode CI and others) are planned and need [macsbx](https://github.com/BRYANN2K/macsbx). Details: [docs/roadmap.md](docs/roadmap.md).
 
@@ -107,6 +109,26 @@ python -m lab run qa/scenarios --target-app ./my-app --app-cmd "python3 -m http.
 ```
 
 The agent starts nothing itself: burner runs the app in the sandbox, the agent drives Chromium through Playwright against it and never edits it. Each scenario gets a verdict, `pass`, `fail` or `blocked`, with the steps taken, a screenshot, the console errors and the failed requests. `report.md` shows `Scenarios: <p> passed, <f> failed, <b> blocked`, `report.json` holds the counts under `metrics`, and each failed scenario is a finding. No scope file is needed for `--target-app`. Details: [recipes/qa/scenarios/RECIPE.md](recipes/qa/scenarios/RECIPE.md).
+
+## Check a page's accessibility
+
+`qa/a11y` runs [axe-core](https://github.com/dequelabs/axe-core) on the pages you list, then walks each one with Tab and Shift+Tab. Put the paths in a JSON file, `{"pages": ["/", "/settings"]}` or a plain list, and point the recipe at the app. Without the file it checks `/`.
+
+```sh
+python -m lab run qa/a11y --target-app ./my-app --app-cmd "python3 -m http.server 8000" --app-port 8000 --prompt-file pages.json
+```
+
+burner runs the app in the sandbox; the agent opens each page in Chromium through Playwright, reads it and never edits it. Each critical or serious violation is a finding with its rule id, its selector, its impact and a screenshot. Moderate and minor ones are counted only. `report.json` holds the counts under `metrics`: `a11y_critical`, `a11y_serious`, `a11y_moderate`, `a11y_minor` (violating elements, not rules) and `a11y_pages`. Controls the keyboard cannot reach, or that show no focus, come back as hypotheses for a human to check. axe-core finds only what a rule can see, about a third of WCAG issues: a clean run is not a conformance claim. Playwright and axe-core are fixed by version, not yet by content hash: the install step warns about it and prints the image digest and the tarball's sha512 to record in `tools/install.sh`. No scope file is needed for `--target-app`. Details: [recipes/qa/a11y/RECIPE.md](recipes/qa/a11y/RECIPE.md).
+
+## Walk a journey as a persona
+
+`ux/persona-walkthrough` plays the users your PRODUCT.md describes. It reads the personas (each `### Persona: <name>` heading, usually under `## Users`: goal, digital ease, device, accessibility needs, patience, language) and the journeys (the other `###` headings under `## MVP`), then walks each journey as each persona, in a real browser:
+
+```sh
+python -m lab run ux/persona-walkthrough --target-app ./my-app --app-cmd "python3 -m http.server 8000" --app-port 8000 --prompt-file PRODUCT.md
+```
+
+burner runs the app in the sandbox; the agent drives Chromium through Playwright against it, keeps to what the persona knows and can do, and never edits the app. For each walk it records whether the persona finished, the number of steps, and each friction with its step, a short quote of what the persona would say and a screenshot. `report.json` holds `walks`, `walks_completed` and `frictions` under `metrics`. The persona is played by a model, not by a real user: every friction is a finding of severity `info` and informs only. Read the screenshot before you act on one, and block nothing on it. The agent walks every persona on every journey in the file, so give it only the ones you want. To see what it will read, run `python3 recipes/ux/persona-walkthrough/tools/personas.py list PRODUCT.md`. No scope file is needed for `--target-app`. Details: [recipes/ux/persona-walkthrough/RECIPE.md](recipes/ux/persona-walkthrough/RECIPE.md).
 
 ## Preview a pull request
 

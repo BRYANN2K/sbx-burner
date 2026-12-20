@@ -21,9 +21,11 @@ recipes/<category>/<name>/
 
 ## Categories
 
-`devsecops`, `pentest`, `malware`, `detection`, `hardening`, `ir`, `ai-security`, `dev`, `ci`, `web`, `qa`, `cu`, `apple` (macOS, planned).
+`devsecops`, `pentest`, `malware`, `detection`, `hardening`, `ir`, `ai-security`, `dev`, `ci`, `web`, `qa`, `ux`, `cu`, `apple` (macOS, planned).
 
-`qa` recipes play a spec's try scenarios against the user's app and return one verdict per scenario. They do not require a scope file.
+`qa` recipes test the user's app in a real browser: `qa/scenarios` plays a spec's try scenarios and returns one verdict per scenario, `qa/a11y` checks pages with axe-core and the keyboard. They do not require a scope file.
+
+`ux` recipes ask whether the product's users get to the end of its journeys: `ux/persona-walkthrough` walks each journey of a PRODUCT.md as each of its personas, in a real browser. The persona is played by a model, so every finding has the severity `info` and informs only. They do not require a scope file.
 
 ## RECIPE.md
 
@@ -209,6 +211,10 @@ Scenarios: 1 passed, 1 failed, 0 blocked
 ```
 
 The three numbers are `scenarios_passed`, `scenarios_failed` and `scenarios_blocked`. The `qa/scenarios` recipe writes them: its `tools/scenarios.py summarize` counts the verdicts of `artifacts/scenarios.json`.
+
+The `qa/a11y` recipe writes `a11y_critical`, `a11y_serious`, `a11y_moderate`, `a11y_minor` and `a11y_pages`: its `tools/a11y.py summarize` counts the violating elements of `artifacts/axe.json` by impact. They are in `report.json` only; `report.md` has no line for them.
+
+The `ux/persona-walkthrough` recipe writes `walks`, `walks_completed` and `frictions`: its `tools/personas.py summarize` counts the walks of `artifacts/walks.json`, the ones the persona finished and their frictions. They are in `report.json` only too.
 
 ## Runner
 
