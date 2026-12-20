@@ -24,6 +24,39 @@ Rename the folder. Fill in `RECIPE.md` and `recipe.yaml`.
 - Check the image meets the `sbx` kit floor: bash, a uid 1000 `agent` user, git and a CA store. If it does not, the kit must add them.
 - Put install steps in `tools/`. Pin versions. Check hashes where upstream publishes them.
 
+### A recipe that needs a browser
+
+The browser does not go in the recipe's image. It runs in a container on the sandbox's private Docker Engine, in an image that `tools/install.sh` builds with `lab_playwright_image` (from `kits/lab-tools/lab-install.sh`):
+
+```bash
+PLAYWRIGHT_VERSION=1.49.1
+PLAYWRIGHT_IMAGE="$(lab_playwright_image "$PLAYWRIGHT_VERSION")"   # prints lab-playwright:1.49.1
+```
+
+- The helper builds `lab-playwright:<version>` from Microsoft's image `mcr.microsoft.com/playwright/python:v<version>-noble`, which has the browsers but not the Python package, and adds `playwright==<version>` with pip. It then starts Chromium in the new image and stops the install if the package is at another version or the browser does not start. It records the tool for the report. A tag that already exists is not built again.
+- Only the tag goes to standard output, so capture it as above. Do not pull or run the `mcr.microsoft.com` image yourself: `import playwright` fails in it.
+- A second argument, `sha256:<64 hex digits>`, builds from the base image by digest instead of by tag. Use it once you have checked the digest against a second source.
+- Open the hosts the build needs in `run.network.install_allow`. They are closed again before the agent starts:
+
+  ```yaml
+  install_allow:
+    # Playwright base image (manifest, then layers on its regional data hosts).
+    - mcr.microsoft.com:443
+    - "*.data.mcr.microsoft.com:443"
+    # PyPI: the pinned Playwright package.
+    - pypi.org:443
+    - files.pythonhosted.org:443
+  ```
+
+- In `AGENTS.md` and the skills, run the tag the helper printed, with the version written out, and never the `mcr.microsoft.com` image:
+
+  ```bash
+  docker run --rm --network host --ipc=host -v "$PWD/evidence:/evidence" \
+    lab-playwright:1.49.1 python3 /evidence/artifacts/script.py
+  ```
+
+`recipes/qa/scenarios` is the shortest example.
+
 ## 4. Write AGENTS.md
 
 Write for an agent that will follow it literally.
