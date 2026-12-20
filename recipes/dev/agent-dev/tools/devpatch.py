@@ -9,7 +9,9 @@ HEAD, tracked and untracked files alike, ignored files excluded, in
 `git diff --binary` form: `git apply` on a clean checkout of that HEAD
 reproduces the change. No change writes an empty file. The checkout's index,
 history and files are left as they are. Prints {"files", "added", "removed"}
-(numbers) as JSON.
+(numbers) as JSON. When the patch holds a file named like a credential (.env,
+a key, a token file), it names each one in a warning on stderr; the patch is
+still written, the JSON and the exit code are unchanged.
 
 stats: prints {"files": [paths], "added", "removed"} as JSON.
 
@@ -32,6 +34,24 @@ ESCAPES = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, '"': 34, 
 # The diff must not depend on the user's or the repository's git configuration.
 DIFF_CONFIG = ("diff.noprefix=false", "diff.mnemonicPrefix=false", "core.quotePath=true", "diff.renames=false")
 DIFF_FLAGS = ("--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames")
+
+
+# File names that usually hold a secret. By name only: the tool never judges content.
+SUSPECT = re.compile(
+    r"""^(?:
+        \.env(?:\..+)? | \.envrc | \.netrc | \.npmrc | \.pypirc | \.git-credentials | \.htpasswd
+      | id_(?:rsa|dsa|ecdsa|ed25519) | credentials(?:\.json)? | secrets?\.(?:json|ya?ml|toml|env)
+      | .+\.(?:pem|key|p12|pfx|jks|keystore|kdbx)
+    )$""",
+    re.VERBOSE | re.IGNORECASE,
+)
+NOT_SUSPECT = re.compile(r"\.(?:example|sample|template|dist|pub)$", re.IGNORECASE)
+
+
+def suspect(paths: list[str]) -> list[str]:
+    """The paths whose file name looks like a credential file, in order."""
+    names = ((path, path.rsplit("/", 1)[-1]) for path in paths)
+    return [path for path, name in names if SUSPECT.match(name) and not NOT_SUSPECT.search(name)]
 
 
 class PatchError(Exception):
@@ -165,6 +185,9 @@ def make(workdir: Path, out: Path) -> dict:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(patch)
     counted = stats(patch.decode("utf-8", "replace"))
+    # A warning, not a refusal: the name may be innocent, and the caller decides.
+    for path in suspect(counted["files"]):
+        print(f"devpatch: warning: {path} is in the patch and looks like a credential file", file=sys.stderr)
     return {"files": len(counted["files"]), "added": counted["added"], "removed": counted["removed"]}
 
 
