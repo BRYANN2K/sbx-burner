@@ -35,7 +35,7 @@ PLAYWRIGHT_IMAGE="$(lab_playwright_image "$PLAYWRIGHT_VERSION")"   # prints lab-
 
 - The helper builds `lab-playwright:<version>` from Microsoft's image `mcr.microsoft.com/playwright/python:v<version>-noble`, which has the browsers but not the Python package, and adds `playwright==<version>` with pip. It then starts Chromium in the new image and stops the install if the package is at another version or the browser does not start. It records the tool for the report. A tag that already exists is not built again.
 - Only the tag goes to standard output, so capture it as above. Do not pull or run the `mcr.microsoft.com` image yourself: `import playwright` fails in it.
-- A second argument, `sha256:<64 hex digits>`, builds from the base image by digest instead of by tag. Use it once you have checked the digest against a second source.
+- A second argument, `sha256:<64 hex digits>`, builds from the base image by digest instead of by tag. Use it once you have checked the digest against a second source. The helper labels the image with the base it was built from (`lab.playwright.base`). When a digest is given, an existing tag is reused only if it was built from that digest; otherwise it is built again.
 - Open the hosts the build needs in `run.network.install_allow`. They are closed again before the agent starts:
 
   ```yaml
