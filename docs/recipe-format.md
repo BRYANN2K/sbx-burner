@@ -21,7 +21,9 @@ recipes/<category>/<name>/
 
 ## Categories
 
-`devsecops`, `pentest`, `malware`, `detection`, `hardening`, `ir`, `ai-security`, `dev`, `ci`, `web`, `cu`, `apple` (macOS, planned).
+`devsecops`, `pentest`, `malware`, `detection`, `hardening`, `ir`, `ai-security`, `dev`, `ci`, `web`, `qa`, `cu`, `apple` (macOS, planned).
+
+`qa` recipes play a spec's try scenarios against the user's app and return one verdict per scenario. They do not require a scope file.
 
 ## RECIPE.md
 
