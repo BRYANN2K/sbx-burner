@@ -1,0 +1,36 @@
+{
+  "id": "qa-scenarios",
+  "title": "qa/scenarios plays a spec's try scenarios in a browser",
+  "type": "feat",
+  "scope": "recipes",
+  "breaking": "",
+  "acceptance": "python3 -m unittest discover -s {dir} -p '*_test.py' -v",
+  "depends_on": [],
+  "files": [
+    "lab/recipe.py",
+    "lab/report.py",
+    "recipes/qa/**",
+    "recipes.yaml",
+    "README.md",
+    "docs/recipe-format.md",
+    "tests/**"
+  ],
+  "docs": [
+    "docs/recipe-format.md",
+    "README.md"
+  ],
+  "risk": "low",
+  "max_attempts": 6,
+  "max_cost_usd": 10.0,
+  "questions": [],
+  "try": {
+    "command": "python -m lab run qa/scenarios --target-app /tmp/qa-demo-app --app-cmd 'python3 -m http.server 8000' --app-port 8000 --prompt-file /tmp/qa-try.json --dry-run",
+    "scenarios": [
+      "Before: mkdir -p /tmp/qa-demo-app && echo hi > /tmp/qa-demo-app/index.html; echo '{\"scenarios\":[\"Open / and read hi.\"]}' > /tmp/qa-try.json. The dry run prints Plan for qa/scenarios and runs nothing.",
+      "python recipes/qa/scenarios/tools/scenarios.py plan /tmp/qa-try.json prints S1. Open / and read hi.",
+      "python -m lab eval qa/scenarios passes; python -m lab list shows qa/scenarios.",
+      "Failure path: echo '{\"scenarios\":[]}' > /tmp/qa-empty.json; scenarios.py plan /tmp/qa-empty.json exits 2 with a message.",
+      "With sbx login done: drop --dry-run; report.md shows Scenarios: 1 passed, 0 failed, 0 blocked."
+    ]
+  }
+}
