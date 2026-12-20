@@ -1,0 +1,94 @@
+{
+  "schema_version": "1",
+  "recipe": "qa/a11y",
+  "summary": "1 page checked in Chromium (Playwright 1.49.1) with axe-core 4.10.2 against http://localhost:8000: 0 critical, 1 serious, 0 moderate and 1 minor violating element. Serious: color-contrast on p.hint (contrast 2.32, expected 4.5:1). The keyboard pass reached both controls with Tab and Shift+Tab and each showed a focus. axe-core only finds what a rule can see: this is not a conformance claim.",
+  "tools_run": [
+    {
+      "name": "a11y",
+      "version": "1",
+      "command": "python3 .lab/tools/a11y.py pages evidence/artifacts/pages.json",
+      "exit_code": 0,
+      "output": "artifacts/pages.txt"
+    },
+    {
+      "name": "playwright",
+      "version": "1.49.1",
+      "command": "docker run --rm --network host --ipc=host -e LAB_TARGET_URL=http://localhost:8000 -v $PWD/evidence:/evidence -v $PWD/.lab/tools:/lab-tools:ro mcr.microsoft.com/playwright/python:v1.49.1-noble python3 /lab-tools/check_pages.py /evidence/artifacts/pages.txt",
+      "exit_code": 0,
+      "output": "artifacts/run.json"
+    },
+    {
+      "name": "axe-core",
+      "version": "4.10.2",
+      "command": "docker run --rm --network host --ipc=host -e LAB_TARGET_URL=http://localhost:8000 -v $PWD/evidence:/evidence -v $PWD/.lab/tools:/lab-tools:ro mcr.microsoft.com/playwright/python:v1.49.1-noble python3 /lab-tools/check_pages.py /evidence/artifacts/pages.txt",
+      "exit_code": 0,
+      "output": "artifacts/axe.json"
+    },
+    {
+      "name": "a11y",
+      "version": "1",
+      "command": "python3 .lab/tools/a11y.py summarize evidence/artifacts/axe.json",
+      "exit_code": 0
+    }
+  ],
+  "findings": [
+    {
+      "id": "A11Y-P1-color-contrast",
+      "title": "color-contrast (serious, 1 element): Elements must meet minimum color contrast ratio thresholds",
+      "severity": "medium",
+      "target": "http://localhost:8000/",
+      "location": "p.hint",
+      "tool": "axe-core",
+      "rule": "color-contrast",
+      "description": "Impact: serious. Elements:\np.hint\nFix any of the following:\n  Element has insufficient color contrast of 2.32 (foreground color: #aaaaaa, background color: #ffffff, font size: 10.5pt (14px), font weight: normal). Expected contrast ratio of 4.5:1",
+      "proof": {
+        "poc": "open http://localhost:8000/ in Chromium\nrun axe-core 4.10.2 with the tags wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa\nread the violation color-contrast on the element p.hint",
+        "artifacts": [
+          "artifacts/P1-color-contrast.png",
+          "artifacts/axe.json"
+        ]
+      },
+      "references": [
+        "https://dequeuniversity.com/rules/axe/4.10/color-contrast?application=axeAPI"
+      ]
+    }
+  ],
+  "hypotheses": [],
+  "artifacts": [
+    {
+      "path": "artifacts/pages.json",
+      "description": "The pages given with --prompt-file"
+    },
+    {
+      "path": "artifacts/pages.txt",
+      "description": "One path per line, as checked"
+    },
+    {
+      "path": "artifacts/axe.json",
+      "description": "axe-core's raw results, one object per checked page"
+    },
+    {
+      "path": "artifacts/keyboard.json",
+      "description": "The Tab and Shift+Tab pass of each checked page"
+    },
+    {
+      "path": "artifacts/run.json",
+      "description": "One entry per page: URL, status and screenshots"
+    },
+    {
+      "path": "artifacts/P1.png",
+      "description": "Page P1, full page"
+    },
+    {
+      "path": "artifacts/P1-color-contrast.png",
+      "description": "The element p.hint, which breaks color-contrast on P1"
+    }
+  ],
+  "metrics": {
+    "a11y_critical": 0,
+    "a11y_serious": 1,
+    "a11y_moderate": 0,
+    "a11y_minor": 1,
+    "a11y_pages": 1
+  }
+}

@@ -128,6 +128,13 @@ recipes:
     risk: low
     status: beta
     variants: {linux: beta, macos: planned}
+  - path: recipes/qa/a11y
+    name: a11y
+    category: qa
+    summary: "Check the pages of the user's app with axe-core (WCAG 2.2 A and AA) and a keyboard pass; one finding per critical or serious violation."
+    risk: low
+    status: beta
+    variants: {linux: beta, macos: planned}
   - path: recipes/qa/scenarios
     name: scenarios
     category: qa
