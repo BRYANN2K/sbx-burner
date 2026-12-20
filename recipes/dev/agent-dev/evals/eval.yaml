@@ -1,0 +1,39 @@
+# Checks that a run of this recipe produced its evidence.
+#   python -m lab eval dev/agent-dev                 # golden fixture (CI)
+#   python -m lab eval dev/agent-dev --run runs/<id> # a real run
+# The golden files come from the task in fixtures/TASK.example.md, done on a
+# two-file repository (calc.py with add() subtracting, test_calc.py):
+# the test output is unittest's and changes.patch is devpatch.py's
+# (evals never start a sandbox).
+description: >-
+  The agent ran the project's tests before and after its change, left no
+  failing test, and delivered the change as one patch with a summary and
+  the JSON reply the task asked for. A run of this recipe has no finding.
+fixture: fixtures/golden
+checks:
+  - type: max_findings
+    count: 0
+  - type: artifact_exists
+    path: artifacts/changes.patch
+  - type: metric
+    name: tests_failed_after
+    equals: 0
+  - type: tool_ran
+    name: devpatch
+  - type: artifact_exists
+    path: artifacts/tests-before.txt
+  - type: artifact_exists
+    path: artifacts/tests-after.txt
+  - type: artifact_exists
+    path: artifacts/summary.md
+  # The patch is git's, with a/ and b/ prefixes, as `git apply` expects.
+  - type: artifact_contains
+    path: artifacts/changes.patch
+    pattern: '(?m)^diff --git a/.+ b/.+$'
+  - type: artifact_contains
+    path: artifacts/tests-after.txt
+    pattern: '(?m)^exit code: 0$'
+  - type: metric
+    name: files_changed
+    min: 1
+  - type: no_demotions
