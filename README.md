@@ -82,6 +82,7 @@ Linux variants are beta. macOS variants are planned.
 | devsecops | `gate` | Runs secrets, SCA, SAST, IaC and licence checks; decides pass or fail. |
 | qa | `a11y` | Checks pages with axe-core (WCAG 2.2 A and AA) and a keyboard pass. |
 | qa | `scenarios` | Plays a spec's try scenarios in a real browser; one verdict per scenario. |
+| ux | `design-conformance` | Compares each built screen to its capture in DESIGN.md; reports each colour that is not a design token. |
 | ux | `persona-walkthrough` | Walks the product's journeys as each of its personas; each friction is an `info` finding. |
 
 Nine `apple` recipes (iOS audit, Mach-O triage, Xcode CI and others) are planned and need [macsbx](https://github.com/BRYANN2K/macsbx). Details: [docs/roadmap.md](docs/roadmap.md).
@@ -129,6 +130,24 @@ python -m lab run ux/persona-walkthrough --target-app ./my-app --app-cmd "python
 ```
 
 burner runs the app in the sandbox; the agent drives Chromium through Playwright against it, keeps to what the persona knows and can do, and never edits the app. For each walk it records whether the persona finished, the number of steps, and each friction with its step, a short quote of what the persona would say and a screenshot. `report.json` holds `walks`, `walks_completed` and `frictions` under `metrics`. The persona is played by a model, not by a real user: every friction is a finding of severity `info` and informs only. Read the screenshot before you act on one, and block nothing on it. The agent walks every persona on every journey in the file, so give it only the ones you want. To see what it will read, run `python3 recipes/ux/persona-walkthrough/tools/personas.py list PRODUCT.md`. No scope file is needed for `--target-app`. Details: [recipes/ux/persona-walkthrough/RECIPE.md](recipes/ux/persona-walkthrough/RECIPE.md).
+
+## Compare the screens to the design
+
+`ux/design-conformance` checks the built screens against your DESIGN.md. It reads the colour tokens (the hex values under `colors` in the frontmatter) and the screens (each `###` heading under `## Screens`: the first image of the section is the capture, and the lines `- Empty:`, `- Loading:` and `- Error:` say what each state shows):
+
+```sh
+python -m lab run ux/design-conformance --target-app ./my-app --app-cmd "python3 -m http.server 8000" --app-port 8000 --prompt-file DESIGN.md
+```
+
+burner runs the app in the sandbox; the agent opens each screen in Chromium through Playwright, takes a screenshot of it and of each state it can reach, puts it next to the capture and never edits the app. A capture's path is relative to the folder given with `--target-app`, and the capture must be in it. `artifacts/screens.json` holds one entry per screen with the capture, the screenshot, the states and each visible gap with both images. A gap is a model's reading of two images: it informs only and is never a finding. Then the agent scans the app's source for hex colours: each one that is not a token is a finding of severity `low` with its file and line. The scan reads `#rgb` and `#rrggbb` only, not `rgb()`, `hsl()` or named colours. `report.json` holds `screens`, `screens_compared`, `gaps` and `off_token_colors` under `metrics`. To see what it will read, or to scan your source without a sandbox:
+
+```sh
+python3 recipes/ux/design-conformance/tools/design.py screens DESIGN.md
+python3 recipes/ux/design-conformance/tools/design.py tokens DESIGN.md
+python3 recipes/ux/design-conformance/tools/design.py colors DESIGN.md ./my-app/src
+```
+
+No scope file is needed for `--target-app`. Details: [recipes/ux/design-conformance/RECIPE.md](recipes/ux/design-conformance/RECIPE.md).
 
 ## Preview a pull request
 

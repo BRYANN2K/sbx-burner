@@ -377,9 +377,11 @@ def test_seed_masking_is_linear_and_capped():
     assert len(seeds.agent.values) == evidence.MAX_AGENT_SEEDS
     assert all(len(v) <= evidence.MAX_SEED_LEN for v in seeds.agent.values)
     text = ("tok" + "a1B2c3D4e5 " * 10 + "\n") * 9000  # ~1 MB
-    start = time.monotonic()
+    # CPU time, not wall-clock: the bound is on the work masking does, and a
+    # busy machine (several builds at once) stretches wall-clock past it.
+    start = time.process_time()
     seeds.mask(text, agent=True)
-    assert time.monotonic() - start < 1.0
+    assert time.process_time() - start < 1.0
     sample = next(iter(seeds.agent.values))
     masked, n = seeds.mask(f"x {sample[3:15]} y", agent=True)
     assert n == 1 and sample[3:15] not in masked

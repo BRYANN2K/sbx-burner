@@ -1,0 +1,35 @@
+{
+  "id": "ux-design",
+  "title": "ux/design-conformance compares screens to DESIGN.md",
+  "type": "feat",
+  "scope": "recipes",
+  "breaking": "",
+  "acceptance": "python3 -m unittest discover -s {dir} -p '*_test.py' -v",
+  "depends_on": [
+    "ux-persona"
+  ],
+  "files": [
+    "recipes/ux/design-conformance/**",
+    "recipes.yaml",
+    "README.md",
+    "docs/recipe-format.md",
+    "tests/**"
+  ],
+  "docs": [
+    "README.md"
+  ],
+  "risk": "low",
+  "max_attempts": 6,
+  "max_cost_usd": 10.0,
+  "questions": [],
+  "try": {
+    "command": "python -m lab run ux/design-conformance --target-app /tmp/qa-demo-app --app-cmd 'python3 -m http.server 8000' --app-port 8000 --prompt-file /tmp/DESIGN.md --dry-run",
+    "scenarios": [
+      "Before: copy a DESIGN.md with colors tokens and ## Screens to /tmp/DESIGN.md. The dry run prints Plan for ux/design-conformance.",
+      "python recipes/ux/design-conformance/tools/design.py screens /tmp/DESIGN.md lists each screen with its capture and states.",
+      "design.py colors /tmp/DESIGN.md <an app's src> lists only the colours that are not tokens.",
+      "Failure path: a DESIGN.md without ## Screens: design.py screens exits 2.",
+      "python -m lab eval ux/design-conformance passes."
+    ]
+  }
+}

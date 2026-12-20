@@ -1,0 +1,1 @@
+[{"name": "Note list", "capture": "design/screens/note-list.png", "states": {"empty": "No note yet. Write one.", "loading": "three grey lines.", "error": "Could not load. Retry."}}]
