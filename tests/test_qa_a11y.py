@@ -187,11 +187,18 @@ def axe_tarball(version: str = "4.10.2") -> bytes:
     return buf.getvalue()
 
 
-def run_install(tmp_path, tarball: bytes, published: bytes) -> subprocess.CompletedProcess:
-    """Run install.sh in a fake workspace: curl serves `tarball` and the integrity of `published`, docker only logs."""
+def run_install(tmp_path, tarball: bytes, published: bytes, pins: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    """Run install.sh in a fake workspace: curl serves `tarball` and the integrity of `published`, docker only logs.
+
+    `pins` records values in the copy's pin lines (`AXE_SHA512`, `PLAYWRIGHT_DIGEST`), as a release would.
+    """
     tools = tmp_path / "ws" / ".lab" / "tools"
     tools.mkdir(parents=True)
-    shutil.copy2(RECIPE / "tools" / "install.sh", tools)
+    script = (RECIPE / "tools" / "install.sh").read_text(encoding="utf-8")
+    for name, value in (pins or {}).items():
+        assert f'\n{name}=""\n' in script, name
+        script = script.replace(f'\n{name}=""\n', f'\n{name}="{value}"\n')
+    (tools / "install.sh").write_text(script, encoding="utf-8")
     shutil.copy2(ROOT / "kits" / "lab-tools" / "lab-install.sh", tools)
     served = tmp_path / "served"
     served.mkdir()
@@ -249,6 +256,64 @@ def test_install_refuses_another_version_of_axe_core(tmp_path):
     proc = run_install(tmp_path, data, data)
     assert proc.returncode != 0
     assert not (tmp_path / "ws" / ".lab" / "tools" / "axe.min.js").exists()
+
+
+@needs_shell
+def test_install_says_which_pins_are_not_recorded_and_prints_the_values_to_record(tmp_path):
+    data = axe_tarball()
+    proc = run_install(tmp_path, data, data)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (
+        f"AXE_SHA512 is not recorded: axe-core is checked against the registry only; observed sha512 {hashlib.sha512(data).hexdigest()}"
+        in proc.stderr
+    )
+    assert "PLAYWRIGHT_DIGEST is not recorded: the image is pinned by tag only" in proc.stderr
+    assert 'image inspect --format {{.Id}} {{join .RepoDigests " "}}' in (tmp_path / "docker.log").read_text(encoding="utf-8")
+
+
+@needs_shell
+def test_install_checks_a_recorded_sha512_without_asking_the_registry(tmp_path):
+    data = axe_tarball()
+    # The registry publishes another integrity: it is not consulted once the hash is recorded.
+    proc = run_install(tmp_path, data, b"what the registry says", pins={"AXE_SHA512": hashlib.sha512(data).hexdigest()})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (tmp_path / "curl.log").read_text(encoding="utf-8").splitlines() == ["https://registry.npmjs.org/axe-core/-/axe-core-4.10.2.tgz"]
+    assert "AXE_SHA512 is not recorded" not in proc.stderr
+
+
+@needs_shell
+def test_install_refuses_a_tarball_that_differs_from_the_recorded_sha512(tmp_path):
+    # The registry serves a substituted package with a matching integrity: only the recorded hash catches it.
+    data = axe_tarball()
+    proc = run_install(tmp_path, data, data, pins={"AXE_SHA512": hashlib.sha512(b"the release").hexdigest()})
+    assert proc.returncode != 0
+    assert "sha512" in proc.stderr
+    assert not (tmp_path / "ws" / ".lab" / "tools" / "axe.min.js").exists()
+    assert "pull" not in (tmp_path / "docker.log").read_text(encoding="utf-8")
+
+
+@needs_shell
+def test_install_pulls_and_runs_the_image_by_its_recorded_digest(tmp_path):
+    data = axe_tarball()
+    digest = "sha256:" + "ab" * 32
+    proc = run_install(tmp_path, data, data, pins={"PLAYWRIGHT_DIGEST": digest})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    log = (tmp_path / "docker.log").read_text(encoding="utf-8")
+    assert f"pull --quiet mcr.microsoft.com/playwright/python@{digest}" in log
+    assert "pull --quiet mcr.microsoft.com/playwright/python:" not in log
+    # The agent's docker run uses the tag: it names the verified image, locally.
+    assert f"tag mcr.microsoft.com/playwright/python@{digest} mcr.microsoft.com/playwright/python:v1.49.1-noble" in log
+    assert "PLAYWRIGHT_DIGEST is not recorded" not in proc.stderr
+
+
+@needs_shell
+@pytest.mark.parametrize("pins", [{"AXE_SHA512": "abc123"}, {"PLAYWRIGHT_DIGEST": "latest"}])
+def test_install_refuses_a_malformed_pin(tmp_path, pins):
+    data = axe_tarball()
+    proc = run_install(tmp_path, data, data, pins=pins)
+    assert proc.returncode != 0
+    assert next(iter(pins)) in proc.stderr
+    assert not (tmp_path / "curl.log").exists()
 
 
 def test_install_only_downloads_from_hosts_the_recipe_opens():

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run axe-core and a keyboard pass on each page, inside the pinned Playwright image.
+"""Run axe-core and a keyboard pass on each page, inside the Playwright image.
 
     check_pages.py PAGES_TXT
 

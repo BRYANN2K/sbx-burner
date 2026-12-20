@@ -23,7 +23,7 @@ evidence.
 
    One path per line; line `n` is page `P<n>`. An empty list gives `/`.
 
-2. **Run the check** in the pinned image, on the sandbox's Docker Engine.
+2. **Run the check** in the Playwright image, on the sandbox's Docker Engine.
    The network is the host's, so `localhost` is the app:
 
    ```bash

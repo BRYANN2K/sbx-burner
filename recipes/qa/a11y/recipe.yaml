@@ -10,11 +10,12 @@ variants:
     status: beta
     kit: kits/lab-tools
     # Docker's built-in Debian agent base. The browser does not live in it:
-    # tools/install.sh pulls the pinned Playwright image below and the agent
-    # checks the pages in it, on the sandbox's private Docker Engine.
+    # tools/install.sh pulls the Playwright image below (by tag, until its
+    # digest is recorded there) and the agent checks the pages in it, on
+    # the sandbox's private Docker Engine.
     #   mcr.microsoft.com/playwright/python:v1.49.1-noble
     #   (Playwright 1.49.1 with Chromium, Firefox and WebKit)
-    # axe-core is pinned in tools/install.sh, which fetches it from npm
+    # axe-core's version is set in tools/install.sh, which fetches it from npm
     # and leaves it as .lab/tools/axe.min.js.
     image: debian:stable-slim
     sbxenv: sbxenv.yaml
@@ -43,7 +44,7 @@ run:
       # (manifest on mcr.microsoft.com, layers on its regional data hosts).
       - mcr.microsoft.com:443
       - "*.data.mcr.microsoft.com:443"
-      # axe-core: the pinned npm tarball and its published sha512.
+      # axe-core: the npm tarball of the version and its published sha512.
       - registry.npmjs.org:443
       # apt: docker client, python3 and curl, when the base lacks them.
       - deb.debian.org:80

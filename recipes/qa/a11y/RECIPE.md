@@ -119,6 +119,14 @@ the screenshots and does the keyboard pass.
   page behind a login is checked as the login page it redirects to.
 - No screen-reader output, no manual WCAG audit, and no colour contrast
   beyond axe-core's own rule.
+- The tools are fixed by version, not yet by content. `tools/install.sh`
+  pulls the Playwright image by its tag and checks the axe-core tarball
+  against the sha512 the npm registry serves for it: that catches a corrupt
+  download, not a substituted package or a moved tag. The script has a slot
+  for the image digest (`PLAYWRIGHT_DIGEST`) and one for the tarball's
+  sha512 (`AXE_SHA512`); both are empty, each install warns about it and
+  prints the values it saw. Record them, checked against a second source,
+  before relying on the recipe for a promotion.
 - `check_pages.py` has not been played against a live browser in this
   repository's tests, which never start one: the first real run is its test.
 
@@ -133,7 +141,7 @@ the screenshots and does the keyboard pass.
 ## Variants
 
 - Linux: Docker's Debian agent base with `kits/lab-tools`. The browser runs
-  in the pinned image `mcr.microsoft.com/playwright/python:v1.49.1-noble`
+  in the image `mcr.microsoft.com/playwright/python:v1.49.1-noble`
   (Playwright 1.49.1 with its browsers) on the sandbox's private Docker
   Engine. The image is large, about 2 GB: it is pulled once per sandbox, at
   install time, with axe-core 4.10.2, so the agent's step needs no network
@@ -144,6 +152,6 @@ the screenshots and does the keyboard pass.
 
 | Tool | Licence | How it is used |
 | --- | --- | --- |
-| Playwright for Python 1.49.1 | Apache-2.0 | Container image `mcr.microsoft.com/playwright/python:v1.49.1-noble`, pulled at install time |
+| Playwright for Python 1.49.1 | Apache-2.0 | Container image `mcr.microsoft.com/playwright/python:v1.49.1-noble`, pulled by tag at install time (see Limits) |
 | Chromium (in the image) | BSD-3-Clause and others | Executed only, inside the image |
-| axe-core 4.10.2 | MPL-2.0 | `axe.min.js` from the npm tarball, downloaded at install time and checked against its published sha512; loaded unmodified into the page, never vendored |
+| axe-core 4.10.2 | MPL-2.0 | `axe.min.js` from the npm tarball, downloaded at install time and checked against the sha512 the registry publishes (see Limits); loaded unmodified into the page, never vendored |
