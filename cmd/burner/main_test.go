@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -69,5 +70,30 @@ func TestSandboxesAndBurnCommands(t *testing.T) {
 	}
 	if code := cmdBurn(context.Background(), []string{"--kept"}, &out, &errb); code != 0 || len(removed) != 2 {
 		t.Fatalf("burn --kept: %d %v", code, removed)
+	}
+}
+
+func TestPreviewArgsResolvePathsFromTheUsersFolder(t *testing.T) {
+	cwd := t.TempDir()
+	if err := os.Mkdir(filepath.Join(cwd, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := previewArgs(cwd, []string{"app", "--app-cmd", "run.sh", "--app-port", "8000", "--app-env=.env.test", "--dry-run"})
+	want := []string{filepath.Join(cwd, "app"), "--app-cmd", "run.sh", "--app-port", "8000", "--app-env=" + filepath.Join(cwd, ".env.test"), "--dry-run", "--runs-dir", filepath.Join(cwd, "runs")}
+	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	// A remote APP and an absolute or given runs dir are left alone.
+	got = previewArgs(cwd, []string{"--runs-dir", "out", "owner/app@main", "--host-port", "18080"})
+	want = []string{"--runs-dir", filepath.Join(cwd, "out"), "owner/app@main", "--host-port", "18080"}
+	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestHelpListsPreview(t *testing.T) {
+	var out bytes.Buffer
+	if code := run(context.Background(), []string{"help"}, &out, &out); code != exitOK || !strings.Contains(out.String(), "burner preview APP") {
+		t.Fatalf("help (exit %d) does not list preview", code)
 	}
 }

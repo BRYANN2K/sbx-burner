@@ -61,6 +61,9 @@ Usage:
   burner list [--json]        recipes in the catalog and in ~/.burner/recipes
   burner show <recipe> [--json]
   burner run <recipe> [flags] run a recipe (same flags as the menu asks)
+  burner preview APP [flags]  start an app (folder or SRC[@REF]) in a sandbox, published on 127.0.0.1 only
+      --host-port N --app-install CMD --app-cmd CMD --app-port N --app-health PATH --app-env FILE
+      --with-submodules --runs-dir DIR --dry-run --json      stop it: sbx rm --force <sandbox>
   burner new <category>/<name>
   burner lint [recipe...]     check recipes against the contract
   burner agents [--json]      the agents the runner can launch
@@ -113,7 +116,7 @@ Global:
 // needsCatalog lists the commands that read the recipe catalog.
 func needsCatalog(cmd string) bool {
 	switch cmd {
-	case "list", "show", "run", "new", "series", "setup", "approve", "mcp", "doctor", "lint", "eval", "scope", "agents":
+	case "list", "show", "run", "preview", "new", "series", "setup", "approve", "mcp", "doctor", "lint", "eval", "scope", "agents":
 		return true
 	}
 	return false
@@ -207,6 +210,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cmdShow(catalogFlag, rest, stdout, stderr)
 	case "run":
 		return cmdRun(ctx, catalogFlag, rest, stderr)
+	case "preview":
+		return cmdPreview(ctx, catalogFlag, rest, stderr)
 	case "new":
 		return cmdNew(catalogFlag, rest, stdout, stderr)
 	case "answer":
@@ -755,6 +760,75 @@ func absPaths(cmd string, args []string) []string {
 				out[i] = abs
 			}
 		}
+	}
+	return out
+}
+
+// cmdPreview forwards `burner preview APP` to the runner (`lab preview`),
+// which owns every check: the plan, the 127.0.0.1-only publish, the exit codes.
+func cmdPreview(ctx context.Context, catalogFlag string, args []string, stderr io.Writer) int {
+	root, err := catalog.FindRoot(catalogFlag)
+	if err != nil {
+		return fail(stderr, exitNotReady, err)
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return fail(stderr, exitFailed, err)
+	}
+	code, err := engine.Exec(ctx, root, append([]string{"preview"}, previewArgs(cwd, args)...))
+	if err != nil {
+		return fail(stderr, exitFailed, err)
+	}
+	return code
+}
+
+// previewArgs makes the paths of a preview relative to cwd absolute, since
+// the engine runs in the catalog root: the APP folder, --app-env and
+// --runs-dir (default: ./runs where the user is). A remote APP (SRC[@REF])
+// and every other value pass through unchanged.
+func previewArgs(cwd string, args []string) []string {
+	abs := func(p string) string {
+		if strings.HasPrefix(p, "~") || filepath.IsAbs(p) {
+			return p
+		}
+		return filepath.Join(cwd, p)
+	}
+	valueFlags := map[string]bool{"--app-install": true, "--app-cmd": true, "--app-port": true, "--app-health": true, "--host-port": true}
+	pathFlags := map[string]bool{"--app-env": true, "--runs-dir": true}
+	out := make([]string, 0, len(args)+2)
+	runsDir, appSeen := false, false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		name, value, inline := strings.Cut(a, "=")
+		switch {
+		case a == "--":
+			out = append(out, args[i:]...)
+			i = len(args)
+		case pathFlags[name]:
+			runsDir = runsDir || name == "--runs-dir"
+			if inline {
+				out = append(out, name+"="+abs(value))
+			} else if i+1 < len(args) {
+				out = append(out, a, abs(args[i+1]))
+				i++
+			} else {
+				out = append(out, a)
+			}
+		case valueFlags[a] && i+1 < len(args):
+			out = append(out, a, args[i+1])
+			i++
+		case strings.HasPrefix(a, "-") || appSeen:
+			out = append(out, a)
+		default:
+			appSeen = true
+			if st, err := os.Stat(abs(a)); err == nil && st.IsDir() && !strings.HasPrefix(a, "~") {
+				a = abs(a)
+			}
+			out = append(out, a)
+		}
+	}
+	if !runsDir {
+		out = append(out, "--runs-dir", filepath.Join(cwd, "runs"))
 	}
 	return out
 }

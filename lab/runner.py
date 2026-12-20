@@ -276,6 +276,165 @@ def _path_identity(path: Path) -> dict[str, Any]:
     return identity
 
 
+@dataclass
+class AppSource:
+    """A resolved app source (``--target-app`` of a run, APP of a preview)."""
+
+    src_path: Path | None = None
+    is_repo: bool = False
+    repo_url: str | None = None
+    install: str | None = None
+    cmd: str | None = None
+    port: int | None = None
+    health: str | None = None
+    env_file: Path | None = None
+    # Literal dotenv values, redacted from logs, evidence and reports.
+    env_values: list[str] = field(default_factory=list)
+    detected: dict[str, Any] = field(default_factory=dict)
+
+
+def resolve_app(
+    target_app: str,
+    *,
+    app_install: str | None,
+    app_cmd: str | None,
+    app_port: int | None,
+    app_health: str | None,
+    app_env: str | None,
+    label: str = "--target-app",
+) -> AppSource:
+    """Validate an app source and detect its stack. Runs nothing.
+
+    ``label`` names the source in refusals (``--target-app`` or ``APP``).
+    """
+    app = AppSource(install=app_install, cmd=app_cmd, port=app_port, health=app_health)
+    if app_env is not None:
+        app.env_file = Path(app_env).expanduser().resolve()
+        if not app.env_file.is_file():
+            raise Refused(f"--app-env file not found: {app.env_file}")
+        app.env_values = [v for v in sources.parse_env_file(app.env_file).values() if v]
+    candidate = Path(target_app).expanduser()
+    if candidate.is_dir():
+        app.src_path = candidate.resolve()
+    elif candidate.exists():
+        raise Refused(f"{label} {target_app}: not a directory (a file is not an app source)")
+    else:
+        try:
+            app.repo_url, _ = sources.parse_repo(target_app)
+        except sources.SourceError as exc:
+            raise Refused(f"{label} {target_app}: not a directory and not a repo source ({exc})") from exc
+        app.is_repo = True
+        if app.port is None:
+            raise Refused(
+                f"--app-port N is required with a remote {label}: "
+                "stack detection runs after the host clone and the port is needed for the plan"
+            )
+    if app.src_path is not None and app.env_file is None:
+        # The project's own .env is copied with the app: treat it like
+        # --app-env so its values never reach logs, evidence or reports.
+        own_env = app.src_path / ".env"
+        if own_env.is_file() and not own_env.is_symlink():
+            app.env_values = [v for v in sources.parse_env_file(own_env).values() if v]
+    if app.src_path is not None:
+        env = sources.parse_env_file(app.env_file) if app.env_file else {}
+        app.detected = sources.detect_stack(app.src_path, env) or {}
+        if app.port is None:
+            app.port = app.detected.get("port")
+        if app.cmd is None:
+            app.cmd = app.detected.get("cmd")
+        if app.install is None:
+            app.install = app.detected.get("install")
+        if app.health is None:
+            app.health = app.detected.get("health") or "/"
+        if not app.cmd:
+            raise Refused(f"{label} {target_app}: could not determine how to start the app (pass --app-cmd CMD and --app-port N)")
+        if app.port is None:
+            raise Refused(f"{label} {target_app}: no port detected; pass --app-port N")
+    if app.health is None:
+        app.health = "/"
+    return app
+
+
+def app_source_steps(app: AppSource, target_app: str, run_dir: Path, workspace: str, *, with_submodules: bool = False) -> list[Step]:
+    """Host steps that bring the app into the workspace: clone, prepare, identity."""
+    steps: list[Step] = []
+    app_src_dir = run_dir / "app-src"
+    if app.is_repo:
+        steps.append(
+            Step(
+                "target-clone",
+                _sources_argv("clone", target_app, app_src_dir) + (["--submodules"] if with_submodules else []),
+                f"clone {app.repo_url} on the host for the app source (your own git credentials)",
+                host=True,
+                timeout=1800,
+            )
+        )
+    prepare_argv = _sources_argv("prepare-app", app_src_dir if app.is_repo else app.src_path, workspace)
+    for flag, value in (("--install", app.install), ("--cmd", app.cmd), ("--health", app.health), ("--env", app.env_file)):
+        if value is not None:
+            prepare_argv += [flag, str(value)]
+    if app.port is not None:
+        prepare_argv += ["--port", str(app.port)]
+    steps.append(
+        Step(
+            "target-app-prepare",
+            prepare_argv,
+            "copy the app into the workspace (the user's folder is never modified) and detect its stack",
+            host=True,
+            timeout=600,
+        )
+    )
+    if app.is_repo:
+        steps.append(
+            Step(
+                "target-identity",
+                _sources_argv("repo-identity", app_src_dir, run_dir / "target-identity.json"),
+                "record the credential-free repo URL and commit SHA",
+                host=True,
+            )
+        )
+    return steps
+
+
+def app_install_step(sandbox: str, workspace: str, stack: str | None) -> Step:
+    return Step(
+        "app-install",
+        sbx.exec_(sandbox, ["bash", ".lab/app-install.sh"], workdir=workspace),
+        f"install the app's dependencies inside the sandbox ({stack or 'detected stack'}; ecosystem hosts are install-only)",
+        timeout=1800,
+    )
+
+
+def app_late_steps(sandbox: str, workspace: str, app_port: int, app_health: str) -> list[Step]:
+    """Start the app and wait for it; run after the install-only hosts close."""
+    health = f"http://localhost:{app_port}{app_health}"
+    return [
+        Step(
+            "app-start",
+            sbx.exec_(sandbox, ["bash", ".lab/app-start.sh"], workdir=workspace),
+            f"start the user's app in the background on localhost:{app_port} (log: .lab/app.log)",
+            timeout=300,
+        ),
+        Step(
+            "app-health",
+            sbx.exec_(
+                sandbox,
+                [
+                    "bash",
+                    "-c",
+                    'for i in $(seq 60); do code="$(curl -s -m 5 -o /dev/null -w "%{http_code}" '
+                    + shlex.quote(health)
+                    + ' || true)"; case "$code" in 2*|3*|4*) exit 0;; esac; sleep 2; done; '
+                    + f'echo "the app did not answer on {health} within {TARGET_HEALTH_TIMEOUT}s" >&2; exit 1',
+                ],
+                workdir=workspace,
+            ),
+            f"wait until the app answers {health} (any 2xx-4xx code) or give up",
+            timeout=TARGET_HEALTH_TIMEOUT + 15,
+        ),
+    ]
+
+
 def needs_scope(recipe: Recipe) -> bool:
     return recipe.scope_mode == "required" or recipe.category in SCOPE_REQUIRED_CATEGORIES or recipe.meta.get("risk") in ("medium", "high")
 
@@ -455,59 +614,13 @@ def build_plan(
         repo_ref = parsed_ref
 
     # --target-app: a local folder or a repo source (cloned like --target-repo).
-    app_src_path: Path | None = None
-    app_src_is_repo = False
-    app_env_values: list[str] = []
-    app_env_file: Path | None = None
-    detected: dict[str, Any] = {}
+    app = AppSource()
     if kind == "app":
         assert target_app is not None
-        if app_env is not None:
-            app_env_file = Path(app_env).expanduser().resolve()
-            if not app_env_file.is_file():
-                raise Refused(f"--app-env file not found: {app_env_file}")
-            app_env_values = [v for v in sources.parse_env_file(app_env_file).values() if v]
-        candidate = Path(target_app).expanduser()
-        if candidate.is_dir():
-            app_src_path = candidate.resolve()
-        elif candidate.exists():
-            raise Refused(f"--target-app {target_app}: not a directory (a file is not an app source)")
-        else:
-            try:
-                app_repo_url, _ = sources.parse_repo(target_app)
-            except sources.SourceError as exc:
-                raise Refused(f"--target-app {target_app}: not a directory and not a repo source ({exc})") from exc
-            app_src_is_repo = True
-            if pr is not None or target_repo:
-                raise Refused("--pr is only accepted with --target-repo")
-            if app_port is None:
-                raise Refused(
-                    "--app-port N is required with a remote --target-app: "
-                    "stack detection runs after the host clone and the port is needed for the plan"
-                )
-        if app_src_path is not None and app_env_file is None:
-            # The project's own .env is copied with the app: treat it like
-            # --app-env so its values never reach logs, evidence or reports.
-            own_env = app_src_path / ".env"
-            if own_env.is_file() and not own_env.is_symlink():
-                app_env_values = [v for v in sources.parse_env_file(own_env).values() if v]
-        if app_src_path is not None:
-            env = sources.parse_env_file(app_env_file) if app_env_file else {}
-            detected = sources.detect_stack(app_src_path, env) or {}
-            if app_port is None:
-                app_port = detected.get("port")
-            if app_cmd is None:
-                app_cmd = detected.get("cmd")
-            if app_install is None:
-                app_install = detected.get("install")
-            if app_health is None:
-                app_health = detected.get("health") or "/"
-            if not app_cmd:
-                raise Refused(f"--target-app {target_app}: could not determine how to start the app (pass --app-cmd CMD and --app-port N)")
-            if app_port is None:
-                raise Refused(f"--target-app {target_app}: no port detected; pass --app-port N")
-        if app_health is None:
-            app_health = "/"
+        app = resolve_app(target_app, app_install=app_install, app_cmd=app_cmd, app_port=app_port, app_health=app_health, app_env=app_env)
+        app_install, app_cmd, app_port, app_health = app.install, app.cmd, app.port, app.health
+    app_src_path, app_src_is_repo, app_repo_url = app.src_path, app.is_repo, app.repo_url
+    app_env_values, app_env_file, detected = app.env_values, app.env_file, app.detected
 
     now = now or _dt.datetime.now()
     run_id = f"{_stamp(now)}-{recipe.name}"
@@ -633,41 +746,9 @@ def build_plan(
             )
         )
     app_src_dir = run_dir / "app-src"
-    if app_src_is_repo:
-        plan.setup.append(
-            Step(
-                "target-clone",
-                _sources_argv("clone", target_app, app_src_dir) + (["--submodules"] if with_submodules else []),
-                f"clone {app_repo_url} on the host for the app source (your own git credentials)",
-                host=True,
-                timeout=1800,
-            )
-        )
     if kind == "app":
-        prepare_argv = _sources_argv("prepare-app", app_src_dir if app_src_is_repo else app_src_path, workspace)
-        for flag, value in (("--install", app_install), ("--cmd", app_cmd), ("--health", app_health), ("--env", app_env_file)):
-            if value is not None:
-                prepare_argv += [flag, str(value)]
-        if app_port is not None:
-            prepare_argv += ["--port", str(app_port)]
-        plan.setup.append(
-            Step(
-                "target-app-prepare",
-                prepare_argv,
-                "copy the app into the workspace (the user's folder is never modified) and detect its stack",
-                host=True,
-                timeout=600,
-            )
-        )
-        if app_src_is_repo:
-            plan.setup.append(
-                Step(
-                    "target-identity",
-                    _sources_argv("repo-identity", app_src_dir, run_dir / "target-identity.json"),
-                    "record the credential-free repo URL and commit SHA",
-                    host=True,
-                )
-            )
+        assert target_app is not None
+        plan.setup += app_source_steps(app, target_app, run_dir, workspace, with_submodules=with_submodules)
     tar_dir = run_dir / "target-image"
     if tar_path:
         plan.notes.append(
@@ -810,15 +891,7 @@ def build_plan(
 
     # --- user target (still inside the install window, before the agent) --
     if kind == "app":
-        plan.setup.append(
-            Step(
-                "app-install",
-                sbx.exec_(sandbox, ["bash", ".lab/app-install.sh"], workdir=workspace),
-                f"install the app's dependencies inside the sandbox ({target_info.get('stack') or 'detected stack'}; "
-                "ecosystem hosts are install-only)",
-                timeout=1800,
-            )
-        )
+        plan.setup.append(app_install_step(sandbox, workspace, target_info.get("stack")))
         plan.notes.append(
             "App install runs the ecosystem install inside the sandbox during the install window — "
             "lifecycle scripts (npm postinstall and similar) execute there, never on the host."
@@ -953,34 +1026,7 @@ def build_plan(
         )
     if kind == "app":
         assert app_port is not None
-        late_steps.append(
-            Step(
-                "app-start",
-                sbx.exec_(sandbox, ["bash", ".lab/app-start.sh"], workdir=workspace),
-                f"start the user's app in the background on localhost:{app_port} (log: .lab/app.log)",
-                timeout=300,
-            )
-        )
-        health = f"http://localhost:{app_port}{app_health}"
-        late_steps.append(
-            Step(
-                "app-health",
-                sbx.exec_(
-                    sandbox,
-                    [
-                        "bash",
-                        "-c",
-                        'for i in $(seq 60); do code="$(curl -s -m 5 -o /dev/null -w "%{http_code}" '
-                        + shlex.quote(health)
-                        + ' || true)"; case "$code" in 2*|3*|4*) exit 0;; esac; sleep 2; done; '
-                        + f'echo "the app did not answer on {health} within {TARGET_HEALTH_TIMEOUT}s" >&2; exit 1',
-                    ],
-                    workdir=workspace,
-                ),
-                f"wait until the app answers {health} (any 2xx-4xx code) or give up",
-                timeout=TARGET_HEALTH_TIMEOUT + 15,
-            )
-        )
+        late_steps += app_late_steps(sandbox, workspace, app_port, app_health or "/")
         plan.notes.append(
             f"localhost:{app_port} was added by the runner (the scope file is not rewritten). "
             "The app starts after the install-only hosts are closed and shares the sandbox egress policy. "

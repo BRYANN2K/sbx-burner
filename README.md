@@ -97,6 +97,10 @@ Sign in once with `sbx run <agent> <folder>`, then quit. sbx keeps the credentia
 
 Pass `--acp` to drive the agent over the Agent Client Protocol. `burner acp agents` lists the wired agents. Devin keeps a real token inside the sandbox; read [Scope and safety](docs/scope-and-safety.md#credentials) first.
 
+## Preview a pull request
+
+`burner preview APP` starts an app (a folder or `owner/repo@branch`) in a disposable sandbox and publishes it on `127.0.0.1` only, so you can try a branch without running its code on your machine. It prints the URL and the `sbx rm --force` command that stops it. Details: [docs/preview.md](docs/preview.md).
+
 ## Safety
 
 - Pentest recipes need a scope file. burner refuses to start without one.
@@ -132,6 +136,7 @@ burner update
 - [Install](docs/install.md)
 - [Scope and safety](docs/scope-and-safety.md)
 - [Live runs](docs/live-runs.md)
+- [Preview: try a pull request's app in a sandbox](docs/preview.md)
 - [Recipe format](docs/recipe-format.md) and [writing a recipe](docs/writing-a-recipe.md)
 - [Evidence and reports](docs/evidence-and-reports.md)
 - [Roadmap](docs/roadmap.md)

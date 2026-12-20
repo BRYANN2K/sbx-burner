@@ -1,0 +1,30 @@
+{
+  "id": "preview",
+  "title": "burner preview: a PR's app in a sandbox, on 127.0.0.1",
+  "acceptance": "python3 -m unittest discover -s {dir} -p '*_test.py' -v",
+  "depends_on": [],
+  "files": [
+    "lab/**",
+    "cmd/burner/**",
+    "internal/**",
+    "tests/**"
+  ],
+  "docs": [
+    "docs/preview.md",
+    "README.md"
+  ],
+  "risk": "medium",
+  "max_attempts": 6,
+  "max_cost_usd": 12.0,
+  "questions": [],
+  "try": {
+    "command": "mkdir -p /tmp/preview-demo && echo '<h1>hello from the sandbox</h1>' > /tmp/preview-demo/index.html && go run ./cmd/burner --catalog . preview /tmp/preview-demo --app-cmd 'python3 -m http.server 8000' --app-port 8000 --host-port 18080 --runs-dir /tmp/preview-runs",
+    "scenarios": [
+      "The steps scroll by, then: Preview ready: http://127.0.0.1:18080. Open it in your browser: hello from the sandbox.",
+      "curl -s http://127.0.0.1:18080 from another terminal answers; nothing listens on your LAN address (curl http://<your LAN IP>:18080 fails).",
+      "Run the printed Stop it: sbx rm --force lab-preview-… command; the page stops answering.",
+      "Failure path: run it again with --app-cmd 'false': it gives up after the health wait, removes the sandbox, exit 4.",
+      "Afterwards: rm -rf /tmp/preview-demo /tmp/preview-runs."
+    ]
+  }
+}
