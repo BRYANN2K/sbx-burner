@@ -88,14 +88,21 @@ def docker_stub(tmp_path: Path) -> Path:
 
     It appends its arguments to tmp_path/docker.log and the Dockerfile a build reads on stdin to
     tmp_path/Dockerfile. Like a fresh sandbox, it has no lab-playwright image until one is built.
+    It keeps the lab.playwright.base label of the last build and prints it when the image is inspected.
     """
     stubs = tmp_path / "docker-stub"
     stubs.mkdir()
     body = f"""#!/bin/sh
 echo "$@" >> "{tmp_path}/docker.log"
 case "$1" in
-  build) cat >> "{tmp_path}/Dockerfile" ;;
-  image) case "$*" in *lab-playwright:*) [ -f "{tmp_path}/Dockerfile" ] || exit 1 ;; esac ;;
+  build)
+    cat >> "{tmp_path}/Dockerfile"
+    for arg in "$@"; do
+      case "$arg" in lab.playwright.base=*) echo "${{arg#lab.playwright.base=}}" > "{tmp_path}/base-label" ;; esac
+    done ;;
+  image) case "$*" in *lab-playwright:*)
+    [ -f "{tmp_path}/Dockerfile" ] || exit 1
+    case "$*" in *lab.playwright.base*) cat "{tmp_path}/base-label" 2>/dev/null || true ;; esac ;; esac ;;
 esac
 """
     (stubs / "docker").write_text(body, encoding="utf-8")
