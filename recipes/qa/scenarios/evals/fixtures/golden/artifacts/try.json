@@ -1,0 +1,7 @@
+{
+  "command": "python3 -m http.server 8000",
+  "scenarios": [
+    "Open /, type Milk in Name and click Save: Saved shows.",
+    "Failure path: click Save with an empty Name: the message Name is required shows and nothing is saved."
+  ]
+}

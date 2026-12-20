@@ -1,0 +1,2 @@
+S1. Open /, type Milk in Name and click Save: Saved shows.
+S2. Failure path: click Save with an empty Name: the message Name is required shows and nothing is saved.

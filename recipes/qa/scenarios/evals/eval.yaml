@@ -1,0 +1,52 @@
+# Checks that a run of this recipe produced its evidence.
+#   python -m lab eval qa/scenarios                 # golden fixture (CI)
+#   python -m lab eval qa/scenarios --run runs/<id> # a real run
+# The golden files are hand-written to the contract (evals never start a
+# target or a browser): a run on a small notes app at localhost:8000 with
+# two scenarios, one passed and one failed.
+description: >-
+  The agent numbered the two try scenarios, played each in Chromium through
+  Playwright, recorded steps, a screenshot and the browser errors for both,
+  and reported the failed one as a finding with its steps and screenshot.
+fixture: fixtures/golden
+checks:
+  - type: tool_ran
+    name: playwright
+  - type: tool_ran
+    name: scenarios
+  - type: artifact_exists
+    path: artifacts/scenarios.json
+  - type: artifact_contains
+    path: artifacts/scenarios.json
+    pattern: '"verdict":\s*"pass"'
+  - type: artifact_contains
+    path: artifacts/scenarios.json
+    pattern: '"verdict":\s*"fail"'
+  - type: artifact_contains
+    path: artifacts/plan.txt
+    pattern: '(?m)^S2\. '
+  - type: artifact_exists
+    path: artifacts/S1.png
+  - type: artifact_exists
+    path: artifacts/S2.png
+  - type: metric
+    name: scenarios_total
+    equals: 2
+  - type: metric
+    name: scenarios_passed
+    equals: 1
+  - type: metric
+    name: scenarios_failed
+    equals: 1
+  - type: metric
+    name: scenarios_blocked
+    equals: 0
+  # One finding: the failed scenario, and nothing else.
+  - type: min_findings
+    count: 1
+    where: {id: "QA-S2", rule: "S2", tool: playwright}
+  - type: max_findings
+    count: 1
+  - type: report_contains
+    text: "Scenarios: 1 passed, 1 failed, 0 blocked"
+  - type: no_demotions

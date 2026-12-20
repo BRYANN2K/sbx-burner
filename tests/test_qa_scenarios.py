@@ -33,7 +33,15 @@ def result(sid: str, verdict: str) -> dict:
 
 
 def evidence(**extra) -> dict:
-    return {"schema_version": "1", "recipe": "qa/scenarios", "summary": "s", "tools_run": [], "findings": [], "hypotheses": [], "artifacts": []} | extra
+    return {
+        "schema_version": "1",
+        "recipe": "qa/scenarios",
+        "summary": "s",
+        "tools_run": [],
+        "findings": [],
+        "hypotheses": [],
+        "artifacts": [],
+    } | extra
 
 
 def test_qa_is_a_category_that_needs_no_scope():
@@ -42,7 +50,10 @@ def test_qa_is_a_category_that_needs_no_scope():
 
 
 def test_plan_numbers_from_one_and_keeps_one_line_per_scenario(tool):
-    assert tool.plan({"command": "make try", "scenarios": ["Open /.", "Click Save:\n  Saved shows."]}) == ["S1. Open /.", "S2. Click Save: Saved shows."]
+    assert tool.plan({"command": "make try", "scenarios": ["Open /.", "Click Save:\n  Saved shows."]}) == [
+        "S1. Open /.",
+        "S2. Click Save: Saved shows.",
+    ]
     assert tool.plan(["One."]) == ["S1. One."]
 
 

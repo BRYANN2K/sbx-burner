@@ -1,0 +1,46 @@
+schema_version: "1"
+name: scenarios
+category: qa
+# optional: --target-app needs no scope (the app runs inside the sandbox);
+# --target-url needs one, the runner refuses a remote URL without it.
+scope: optional
+
+variants:
+  linux:
+    status: beta
+    kit: kits/lab-tools
+    # Docker's built-in Debian agent base. The browser does not live in it:
+    # tools/install.sh pulls the pinned Playwright image below and the agent
+    # runs each scenario in it, on the sandbox's private Docker Engine.
+    #   mcr.microsoft.com/playwright/python:v1.49.1-noble
+    #   (Playwright 1.49.1 with Chromium, Firefox and WebKit)
+    image: debian:stable-slim
+    sbxenv: sbxenv.yaml
+  macos:
+    status: planned
+
+run:
+  # The image pull is the slow part; a scenario takes seconds.
+  timeout_minutes: 30
+  # required: the recipe plays scenarios against the user's app.
+  # --target-app copies the user's project or repo into the sandbox and
+  # starts it on localhost:PORT; --target-url is an authorized remote app
+  # from the scope.
+  target: required
+  targets: [app, url]
+  snapshot: false
+  tools: tools/install.sh
+  shared_skills: [evidence-hygiene]
+  network:
+    # The agent only talks to the target (added by the runner) and its API
+    # host. The image pull and apt are install-only and closed before the
+    # agent starts.
+    allow: []
+    install_allow:
+      # Playwright image: mcr.microsoft.com/playwright/python:v1.49.1-noble
+      # (manifest on mcr.microsoft.com, layers on its regional data hosts).
+      - mcr.microsoft.com:443
+      - "*.data.mcr.microsoft.com:443"
+      # apt: docker client and python3, when the base lacks them.
+      - deb.debian.org:80
+      - security.debian.org:80
