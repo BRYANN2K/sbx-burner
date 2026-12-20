@@ -110,10 +110,11 @@ lab_pipx() {
 # and pypi.org:443 and files.pythonhosted.org:443 (the package).
 # Only the tag goes to stdout: tag="$(lab_playwright_image 1.49.1)".
 # digest, when recorded (sha256:<64 hex>), names the base image by content
-# and not by its tag. An existing tag is reused, not built again.
+# and not by its tag. An existing tag is reused, not built again, unless a
+# digest is recorded and the image was not built from it.
 lab_playwright_image() {
   local version="${1:-}" digest="${2:-}"
-  local repo="mcr.microsoft.com/playwright/python" tag base
+  local repo="mcr.microsoft.com/playwright/python" label="lab.playwright.base" tag base built_from present=""
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || lab_die "lab_playwright_image: pin the version as X.Y.Z, got '${version}'"
   if [ -n "$digest" ]; then
     [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || lab_die "lab_playwright_image: the digest must be sha256:<64 hex digits>"
@@ -123,15 +124,22 @@ lab_playwright_image() {
   fi
   tag="lab-playwright:${version}"
   command -v docker >/dev/null 2>&1 || lab_die "lab_playwright_image needs docker"
-  if docker image inspect "$tag" >/dev/null 2>&1; then
+  # The build labels the image with its base. With a recorded digest, an
+  # existing tag is trusted only when it was built from that same base: an
+  # image built from the tag, or from another digest, is built again.
+  if built_from="$(docker image inspect --format "{{index .Config.Labels \"${label}\"}}" "$tag" 2>/dev/null)"; then
+    present=1
+  fi
+  if [ -n "$present" ] && { [ -z "$digest" ] || [ "$built_from" = "$base" ]; }; then
     lab_log "${tag} already present, not built again"
   else
+    [ -z "$present" ] || lab_log "${tag} was built from ${built_from:-an unrecorded base}, not from the recorded digest: building it again"
     docker pull --quiet "$base" >&2 \
       || lab_die "pull failed: ${base} (are mcr.microsoft.com:443 and *.data.mcr.microsoft.com:443 in the recipe's run.network.install_allow?)"
     # The base image's id and the digest it was pulled by: the value to record.
     docker image inspect --format '{{.Id}} {{join .RepoDigests " "}}' "$base" >&2 || true
     # The Dockerfile comes on stdin: the build has no context.
-    docker build --tag "$tag" - >&2 <<DOCKERFILE || lab_die "build failed: ${tag} (are pypi.org:443 and files.pythonhosted.org:443 in the recipe's run.network.install_allow?)"
+    docker build --tag "$tag" --label "${label}=${base}" - >&2 <<DOCKERFILE || lab_die "build failed: ${tag} (are pypi.org:443 and files.pythonhosted.org:443 in the recipe's run.network.install_allow?)"
 FROM ${base}
 RUN pip install --no-cache-dir --break-system-packages playwright==${version}
 DOCKERFILE
