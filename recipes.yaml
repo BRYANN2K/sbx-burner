@@ -128,6 +128,13 @@ recipes:
     risk: low
     status: beta
     variants: {linux: beta, macos: planned}
+  - path: recipes/dev/agent-dev
+    name: agent-dev
+    category: dev
+    summary: "A coding agent does the task in TASK.md on a copy of your repository, runs the tests before and after, and returns the change as one patch."
+    risk: low
+    status: beta
+    variants: {linux: beta, macos: planned}
   - path: recipes/qa/a11y
     name: a11y
     category: qa

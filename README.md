@@ -80,6 +80,7 @@ Linux variants are beta. macOS variants are planned.
 | devsecops | `pr-security-review` | Reviews a pull request diff; reports only proven issues. |
 | devsecops | `fuzzing` | Fuzzes C and Go harnesses, then dedupes and classifies crashes. |
 | devsecops | `gate` | Runs secrets, SCA, SAST, IaC and licence checks; decides pass or fail. |
+| dev | `agent-dev` | A coding agent does a task on a copy of your repository and returns a patch. |
 | qa | `a11y` | Checks pages with axe-core (WCAG 2.2 A and AA) and a keyboard pass. |
 | qa | `scenarios` | Plays a spec's try scenarios in a real browser; one verdict per scenario. |
 | ux | `design-conformance` | Compares each built screen to its capture in DESIGN.md; reports each colour that is not a design token. |
@@ -148,6 +149,23 @@ python3 recipes/ux/design-conformance/tools/design.py colors DESIGN.md ./my-app/
 ```
 
 No scope file is needed for `--target-app`. Details: [recipes/ux/design-conformance/RECIPE.md](recipes/ux/design-conformance/RECIPE.md).
+
+## Get a change as a patch
+
+`dev/agent-dev` is a plain coding agent in a sandbox. Write the task in a file, point the recipe at your repository, a folder or `owner/repo@branch`:
+
+```
+python -m lab run dev/agent-dev --target ./my-repo --prompt-file TASK.md
+```
+
+Your repository is mounted read-only. The agent copies it, with its git history, runs the project's tests, makes the change in small diffs, runs the tests again and writes every change, new files included, to `evidence/artifacts/changes.patch`. It never pushes and never commits to your repository, reads no credentials, and names any dependency it adds in `evidence/artifacts/summary.md`. When the task asks for a final JSON reply, that JSON alone is in `evidence/artifacts/reply.json`. `report.json` holds `tests_failed_after` under `metrics`: `0` when every test passes, `-1` when the tests could not run. Read the patch, then apply it on the commit the target was at:
+
+```
+python3 recipes/dev/agent-dev/tools/devpatch.py stats runs/<id>/evidence/artifacts/changes.patch
+git apply runs/<id>/evidence/artifacts/changes.patch
+```
+
+`stats` prints the files the patch touches and its added and removed line counts. `devpatch.py make WORKDIR OUT` writes the same kind of patch from any git checkout, against its HEAD. The sandbox downloads nothing during the task, so a project whose tests install packages cannot run them there. A task file to start from: [recipes/dev/agent-dev/fixtures/TASK.example.md](recipes/dev/agent-dev/fixtures/TASK.example.md). No scope file is needed. Details: [recipes/dev/agent-dev/RECIPE.md](recipes/dev/agent-dev/RECIPE.md).
 
 ## Preview a pull request
 
