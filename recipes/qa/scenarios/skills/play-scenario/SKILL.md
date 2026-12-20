@@ -79,7 +79,7 @@ record what happened.
    docker run --rm --network host --ipc=host \
      -e LAB_TARGET_URL="$LAB_TARGET_URL" \
      -v "$PWD/evidence:/evidence" \
-     mcr.microsoft.com/playwright/python:v1.49.1-noble \
+     lab-playwright:1.49.1 \
      python3 /evidence/artifacts/S1.py > evidence/artifacts/S1-result.json
    ```
 

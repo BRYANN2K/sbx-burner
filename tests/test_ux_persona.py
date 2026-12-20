@@ -219,10 +219,15 @@ def recipe_texts() -> dict[str, str]:
     return {name: (RECIPE / name).read_text(encoding="utf-8") for name in names}
 
 
-def test_every_text_names_the_image_the_install_pulls():
+def test_every_text_names_the_image_the_install_builds():
     texts = recipe_texts()
     version = texts["tools/install.sh"].split("PLAYWRIGHT_VERSION=")[1].split()[0]
-    for name in ("AGENTS.md", "RECIPE.md", "recipe.yaml", "skills/play-persona/SKILL.md"):
+    # The agent runs the image the install builds; the recipe's own texts also name the base it is built from.
+    for name in ("AGENTS.md", "RECIPE.md", "skills/play-persona/SKILL.md"):
+        assert f"lab-playwright:{version}" in texts[name], name
+    for name in ("AGENTS.md", "skills/play-persona/SKILL.md"):
+        assert "mcr.microsoft.com" not in texts[name], name
+    for name in ("RECIPE.md", "recipe.yaml"):
         assert f"playwright/python:v{version}-noble" in texts[name], name
 
 
@@ -350,8 +355,8 @@ def test_the_skill_scripts_are_python(tmp_path):
 # --- tools/install.sh, with docker stubbed -----------------------------------
 
 
-def run_install(tmp_path, digest: str = "") -> subprocess.CompletedProcess:
-    """Run install.sh in a fake workspace where docker only logs its arguments."""
+def run_install(tmp_path, docker_stub, digest: str = "") -> subprocess.CompletedProcess:
+    """Run install.sh in a fake workspace where docker only logs its arguments and the Dockerfile it builds."""
     tools = tmp_path / "ws" / ".lab" / "tools"
     tools.mkdir(parents=True)
     script = (RECIPE / "tools" / "install.sh").read_text(encoding="utf-8")
@@ -359,11 +364,7 @@ def run_install(tmp_path, digest: str = "") -> subprocess.CompletedProcess:
     script = script.replace('\nPLAYWRIGHT_DIGEST=""\n', f'\nPLAYWRIGHT_DIGEST="{digest}"\n')
     (tools / "install.sh").write_text(script, encoding="utf-8")
     shutil.copy2(ROOT / "kits" / "lab-tools" / "lab-install.sh", tools)
-    stubs = tmp_path / "bin"
-    stubs.mkdir()
-    (stubs / "docker").write_text(f'#!/bin/sh\necho "$@" >> "{tmp_path}/docker.log"\n', encoding="utf-8")
-    (stubs / "docker").chmod(0o755)
-    env = dict(os.environ, PATH=f"{stubs}{os.pathsep}{os.environ['PATH']}")
+    env = dict(os.environ, PATH=f"{docker_stub}{os.pathsep}{os.environ['PATH']}")
     return subprocess.run(["bash", str(tools / "install.sh")], cwd=tmp_path / "ws", env=env, capture_output=True, text=True, timeout=60)
 
 
@@ -372,31 +373,41 @@ IMAGE = "mcr.microsoft.com/playwright/python"
 
 
 @needs_bash
-def test_install_pulls_the_image_by_tag_and_says_the_digest_is_not_recorded(tmp_path):
-    proc = run_install(tmp_path)
+def test_install_builds_from_the_tag_and_says_the_digest_is_not_recorded(tmp_path, docker_stub):
+    proc = run_install(tmp_path, docker_stub)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     log = (tmp_path / "docker.log").read_text(encoding="utf-8")
     assert f"pull --quiet {IMAGE}:v1.49.1-noble" in log
     assert 'image inspect --format {{.Id}} {{join .RepoDigests " "}}' in log
+    # The agent's image is built from it, with the package, and Chromium is tried in that image.
+    assert "build --tag lab-playwright:1.49.1 -" in log
+    assert (tmp_path / "Dockerfile").read_text(encoding="utf-8") == (
+        f"FROM {IMAGE}:v1.49.1-noble\nRUN pip install --no-cache-dir --break-system-packages playwright==1.49.1\n"
+    )
+    runs = [line for line in log.splitlines() if line.startswith("run ")]
+    assert len(runs) == 1 and "lab-playwright:1.49.1 python3 -c" in runs[0]
     assert "PLAYWRIGHT_DIGEST is not recorded: the image is pinned by tag only" in proc.stderr
     manifest = (tmp_path / "ws" / ".lab" / "tools-installed.tsv").read_text(encoding="utf-8")
     assert "playwright\t1.49.1\tApache-2.0" in manifest
 
 
 @needs_bash
-def test_install_pulls_a_recorded_digest_and_names_it_with_the_tag(tmp_path):
+def test_install_builds_from_a_recorded_digest_and_not_from_the_tag(tmp_path, docker_stub):
     digest = "sha256:" + "ab" * 32
-    proc = run_install(tmp_path, digest)
+    proc = run_install(tmp_path, docker_stub, digest)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     log = (tmp_path / "docker.log").read_text(encoding="utf-8").splitlines()
     assert f"pull --quiet {IMAGE}@{digest}" in log
-    assert f"tag {IMAGE}@{digest} {IMAGE}:v1.49.1-noble" in log
+    # The agent's image is built from the verified content, never from the tag.
+    assert (tmp_path / "Dockerfile").read_text(encoding="utf-8").splitlines()[0] == f"FROM {IMAGE}@{digest}"
+    assert not any("python:v1.49.1-noble" in line for line in log)
+    assert any("lab-playwright:1.49.1 python3 -c" in line for line in log)
     assert "is not recorded" not in proc.stderr
 
 
 @needs_bash
-def test_install_refuses_a_digest_that_is_not_a_sha256(tmp_path):
-    proc = run_install(tmp_path, "sha256:abc")
+def test_install_refuses_a_digest_that_is_not_a_sha256(tmp_path, docker_stub):
+    proc = run_install(tmp_path, docker_stub, "sha256:abc")
     assert proc.returncode != 0
     assert "PLAYWRIGHT_DIGEST must be" in proc.stderr
     assert not (tmp_path / "docker.log").exists()

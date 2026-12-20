@@ -10,9 +10,10 @@ variants:
     status: beta
     kit: kits/lab-tools
     # Docker's built-in Debian agent base. The browser does not live in it:
-    # tools/install.sh pulls the Playwright image below (by tag, until its
-    # digest is recorded there) and the agent walks the journeys in it, on
-    # the sandbox's private Docker Engine.
+    # tools/install.sh builds the image lab-playwright:1.49.1 (the Playwright
+    # image below, by tag until its digest is recorded there, plus the
+    # playwright package at the same version) and the agent
+    # walks the journeys in it, on the sandbox's private Docker Engine.
     #   mcr.microsoft.com/playwright/python:v1.49.1-noble
     #   (Playwright 1.49.1 with Chromium, Firefox and WebKit)
     image: debian:stable-slim
@@ -21,7 +22,7 @@ variants:
     status: planned
 
 run:
-  # The image pull is the slow part, then a walk takes a few minutes. The
+  # The image pull and build are the slow part, then a walk takes a few minutes. The
   # time grows with personas times journeys: give a PRODUCT.md that holds
   # the ones you want walked.
   timeout_minutes: 60
@@ -36,14 +37,18 @@ run:
   shared_skills: [evidence-hygiene]
   network:
     # The agent only talks to the target (added by the runner) and its API
-    # host. The image pull and apt are install-only and closed before the
-    # agent starts.
+    # host. The image pull, the image build and apt are install-only and
+    # closed before the agent starts.
     allow: []
     install_allow:
-      # Playwright image: mcr.microsoft.com/playwright/python:v1.49.1-noble
+      # Playwright base image: mcr.microsoft.com/playwright/python:v1.49.1-noble
       # (manifest on mcr.microsoft.com, layers on its regional data hosts).
       - mcr.microsoft.com:443
       - "*.data.mcr.microsoft.com:443"
+      # PyPI: the pinned Playwright package (playwright==1.49.1), added to
+      # that image by lab_playwright_image.
+      - pypi.org:443
+      - files.pythonhosted.org:443
       # apt: docker client and python3, when the base lacks them.
       - deb.debian.org:80
       - security.debian.org:80

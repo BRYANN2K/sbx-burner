@@ -120,7 +120,8 @@ the screenshots and does the keyboard pass.
 - No screen-reader output, no manual WCAG audit, and no colour contrast
   beyond axe-core's own rule.
 - The tools are fixed by version, not yet by content. `tools/install.sh`
-  pulls the Playwright image by its tag and checks the axe-core tarball
+  pulls the Playwright base image by its tag, adds the `playwright` package
+  by its version on PyPI, and checks the axe-core tarball
   against the sha512 the npm registry serves for it: that catches a corrupt
   download, not a substituted package or a moved tag. The script has a slot
   for the image digest (`PLAYWRIGHT_DIGEST`) and one for the tarball's
@@ -141,17 +142,17 @@ the screenshots and does the keyboard pass.
 ## Variants
 
 - Linux: Docker's Debian agent base with `kits/lab-tools`. The browser runs
-  in the image `mcr.microsoft.com/playwright/python:v1.49.1-noble`
-  (Playwright 1.49.1 with its browsers) on the sandbox's private Docker
-  Engine. The image is large, about 2 GB: it is pulled once per sandbox, at
-  install time, with axe-core 4.10.2, so the agent's step needs no network
-  but the target.
+  in the image `lab-playwright:1.49.1` on the sandbox's private Docker Engine:
+  `mcr.microsoft.com/playwright/python:v1.49.1-noble` (the browsers) plus
+  the `playwright` package 1.49.1 from PyPI. The image is large, about 2 GB:
+  it is pulled and built once per sandbox, at install time, with axe-core
+  4.10.2, so the agent's step needs no network but the target.
 - macOS: planned, through macsbx.
 
 ## Licences
 
 | Tool | Licence | How it is used |
 | --- | --- | --- |
-| Playwright for Python 1.49.1 | Apache-2.0 | Container image `mcr.microsoft.com/playwright/python:v1.49.1-noble`, pulled by tag at install time (see Limits) |
+| Playwright for Python 1.49.1 | Apache-2.0 | Container image `lab-playwright:1.49.1`, built at install time from `mcr.microsoft.com/playwright/python:v1.49.1-noble` (pulled by tag) and the PyPI package `playwright==1.49.1` (see Limits) |
 | Chromium (in the image) | BSD-3-Clause and others | Executed only, inside the image |
 | axe-core 4.10.2 | MPL-2.0 | `axe.min.js` from the npm tarball, downloaded at install time and checked against the sha512 the registry publishes (see Limits); loaded unmodified into the page, never vendored |

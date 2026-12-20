@@ -44,7 +44,7 @@ started it, so do not run it.
 - On a `url` target, a scenario that deletes or changes data other than
   what it creates itself is `blocked` with that reason.
 - When a `.lab/scope.json` exists, contact only the hosts it lists.
-- The network is closed during your step: the Playwright image was pulled
+- The network is closed during your step: the Playwright image was built
   at install time. A request the policy blocks is recorded as a failed
   request; do not route around it.
 - A real browser, always. Never decide a verdict from `curl`, from the
@@ -53,8 +53,8 @@ started it, so do not run it.
 ## Allowed tools
 
 - `docker`, to run the pinned image
-  `mcr.microsoft.com/playwright/python:v1.49.1-noble` (Playwright 1.49.1,
-  Apache-2.0) with `--network host`.
+  `lab-playwright:1.49.1` (Playwright 1.49.1, Apache-2.0) with
+  `--network host`. It was built at install time; run no other image.
 - Playwright for Python inside that image, with Chromium.
 - `python3 .lab/tools/scenarios.py plan FILE` and `summarize FILE`.
 - Standard shell tools to write files.

@@ -53,8 +53,8 @@ empty list, you check `/` only.
 ## Allowed tools
 
 - `docker`, to run the image
-  `mcr.microsoft.com/playwright/python:v1.49.1-noble` (Playwright 1.49.1,
-  Apache-2.0) with `--network host`.
+  `lab-playwright:1.49.1` (Playwright 1.49.1, Apache-2.0) with
+  `--network host`. It was built at install time; run no other image.
 - axe-core 4.10.2 (MPL-2.0), installed as `.lab/tools/axe.min.js`.
 - `.lab/tools/check_pages.py`, run inside that image: it opens the pages,
   runs axe-core, takes the screenshots and does the keyboard pass.
