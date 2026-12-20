@@ -22,17 +22,24 @@ nothing here is a verdict. Report only what a screenshot shows.
    mkdir -p evidence/artifacts
    python3 - <<'PY'
    import re
+   import sys
 
    task = open("TASK.md", encoding="utf-8").read()
-   notes = task.split("\n## Operator notes\n", 1)[1].split("\n## Asking the operator\n", 1)[0]
-   note = re.search(r"^- \[file:[^\]\n]*\] (.*?)(?=^- \[(?:prompt|file:[^\]\n]*)\] |\Z)", notes, re.S | re.M)
+   # The runner writes the notes between these two headings, prompts first, files last.
+   _, found, notes = task.partition("\n## Operator notes\n")
+   notes = notes.rpartition("\n## Asking the operator\n")[0] or notes
+   # A file note runs to the next file note or to the end of the notes.
+   note = re.search(r"^- \[file:[^\]\n]*\] (.*?)(?=^- \[file:[^\]\n]*\] |\Z)", notes, re.S | re.M)
+   if not found or not note or not note.group(1).strip():
+       sys.exit("no PRODUCT.md in TASK.md: no file note under 'Operator notes'")
    with open("evidence/artifacts/PRODUCT.md", "w", encoding="utf-8") as out:
        out.write(note.group(1).strip() + "\n")
    PY
    ```
 
-   If TASK.md has no "Operator notes" or no `file:` note, there is no
-   PRODUCT.md: follow the stop condition in AGENTS.md.
+   Exit 1 with "no PRODUCT.md in TASK.md" means TASK.md has no "Operator
+   notes" or no `file:` note: nothing was written, there is no PRODUCT.md,
+   follow the stop condition in AGENTS.md.
 
 2. **List the personas and the journeys:**
 
@@ -121,8 +128,24 @@ nothing here is a verdict. Report only what a screenshot shows.
      -v "$PWD/evidence:/evidence" \
      mcr.microsoft.com/playwright/python:v1.49.1-noble \
      python3 /evidence/artifacts/browser.py
-   docker logs -f lab-walk 2>&1 | grep -m1 ready
+   ready=1
+   for _ in $(seq 60); do
+     if docker logs lab-walk 2>&1 | grep -qx ready; then ready=0; break; fi
+     [ "$(docker inspect -f '{{.State.Running}}' lab-walk 2>/dev/null)" = true ] || break
+     sleep 1
+   done
+   [ "$ready" -eq 0 ] || { docker logs lab-walk 2>&1 | tail -n 20; docker rm -f lab-walk; }
+   (exit "$ready")
    ```
+
+   The wait ends within a minute: exit 0 when the browser printed `ready`,
+   exit 1 when the container stopped or stayed silent for 60 seconds, with
+   its last lines printed (drop `--rm` and run again when you need the
+   logs of a container that died at once). Never follow the logs with
+   `docker logs -f`: it does not return. On exit 1 the walk cannot be
+   played: fix what is yours (the scripts, a port already in use) and
+   start again; if the app itself does not answer, that is a stop
+   condition of AGENTS.md, not a friction.
 
    Record this command and its exit code in `tools_run` (name
    `playwright`, version `1.49.1`). If the app listens on port 9222 itself,

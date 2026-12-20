@@ -252,12 +252,11 @@ def skill_block(marker: str) -> str:
     raise AssertionError(f"no code block with {marker!r} in the skill")
 
 
-@pytest.mark.parametrize("notes_before", [[], [{"source": "prompt", "text": "Walk slowly."}]])
-def test_the_skill_gets_product_md_back_out_of_the_runner_task_md(tmp_path, notes_before):
+def extract_product(tmp_path, notes) -> tuple[subprocess.CompletedProcess, Path]:
+    """Run the skill's extraction script on the TASK.md the runner writes for `notes`."""
     app = tmp_path / "app"
     app.mkdir()
     (app / "index.html").write_text("<h1>notes</h1>\n", encoding="utf-8")
-    notes = [*notes_before, {"source": "file:PRODUCT.md", "text": PRODUCT}, {"source": "prompt", "text": "Thanks."}]
     plan = runner.build_plan(
         recipe.load(RECIPE),
         runs_dir=tmp_path / "runs",
@@ -272,8 +271,75 @@ def test_the_skill_gets_product_md_back_out_of_the_runner_task_md(tmp_path, note
     script = skill_block('open("TASK.md"')
     assert script.startswith("mkdir -p evidence/artifacts\n")
     proc = subprocess.run(["bash", "-c", script], cwd=work, capture_output=True, text=True, timeout=60)
+    return proc, work / "evidence" / "artifacts" / "PRODUCT.md"
+
+
+# A PRODUCT.md whose own lines look like the runner's note prefix or its next heading.
+TRICKY = PRODUCT + "\n## Notes\n\n- [prompt] is how the team tags a prompt\n\n## Asking the operator\n\nNot the runner's.\n"
+
+
+@pytest.mark.parametrize("product", [PRODUCT, TRICKY])
+@pytest.mark.parametrize("notes_before", [[], [{"source": "prompt", "text": "Walk slowly."}]])
+def test_the_skill_gets_product_md_back_out_of_the_runner_task_md(tmp_path, notes_before, product):
+    # The order of lab/cli.py: every --prompt, then every --prompt-file.
+    proc, out = extract_product(tmp_path, [*notes_before, {"source": "file:PRODUCT.md", "text": product}])
     assert proc.returncode == 0, proc.stderr
-    assert (work / "evidence" / "artifacts" / "PRODUCT.md").read_text(encoding="utf-8") == PRODUCT
+    assert out.read_text(encoding="utf-8") == product
+
+
+def test_the_skill_takes_the_first_file_note_only(tmp_path):
+    notes = [{"source": "file:PRODUCT.md", "text": PRODUCT}, {"source": "file:other.md", "text": "Something else."}]
+    proc, out = extract_product(tmp_path, notes)
+    assert proc.returncode == 0, proc.stderr
+    assert out.read_text(encoding="utf-8") == PRODUCT
+
+
+@pytest.mark.parametrize("notes", [[], [{"source": "prompt", "text": "Walk slowly."}]])
+def test_the_skill_says_so_when_task_md_holds_no_product_md(tmp_path, notes):
+    proc, out = extract_product(tmp_path, notes)
+    assert proc.returncode == 1
+    assert proc.stderr.strip() == "no PRODUCT.md in TASK.md: no file note under 'Operator notes'"
+    assert not out.exists()
+
+
+DOCKER_STUB = """#!/bin/sh
+echo "$*" >> "$STUB/calls"
+case "$1" in
+  logs) cat "$STUB/logs" ;;
+  inspect) cat "$STUB/running" ;;
+esac
+"""
+
+
+@pytest.mark.parametrize(
+    ("logs", "running", "code", "sleeps"),
+    [
+        ("ready\n", "true\n", 0, 0),  # the browser is up
+        ("Error: address already in use\n", "false\n", 1, 0),  # the container died before `ready`
+        ("", "", 1, 0),  # the container is already gone
+        ("starting\n", "true\n", 1, 60),  # the browser never says `ready`: one minute, no more
+    ],
+)
+def test_the_skill_wait_for_the_browser_always_ends(tmp_path, logs, running, code, sleeps):
+    script = skill_block("docker run -d")
+    assert "logs -f" not in script
+    stub = tmp_path / "stub"
+    stub.mkdir()
+    (stub / "logs").write_text(logs, encoding="utf-8")
+    (stub / "running").write_text(running, encoding="utf-8")
+    (stub / "docker").write_text(DOCKER_STUB, encoding="utf-8")
+    (stub / "sleep").write_text('#!/bin/sh\necho sleep >> "$STUB/calls"\n', encoding="utf-8")
+    for name in ("docker", "sleep"):
+        (stub / name).chmod(0o755)
+    env = {**os.environ, "PATH": f"{stub}{os.pathsep}{os.environ['PATH']}", "STUB": str(stub), "LAB_TARGET_URL": "http://localhost:8000"}
+    proc = subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
+    calls = (stub / "calls").read_text(encoding="utf-8").splitlines()
+    assert proc.returncode == code, proc.stderr
+    assert calls.count("sleep") == sleeps
+    # A browser that did not come up shows its last lines and leaves no container behind.
+    assert ("rm -f lab-walk" in calls) == (code != 0)
+    if code:
+        assert logs in proc.stdout
 
 
 def test_the_skill_scripts_are_python(tmp_path):
