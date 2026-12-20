@@ -80,3 +80,31 @@ def scope_file(tmp_path: Path) -> Path:
     path = tmp_path / "scope.yaml"
     path.write_text(SCOPE_OK, encoding="utf-8")
     return path
+
+
+@pytest.fixture
+def docker_stub(tmp_path: Path) -> Path:
+    """A folder to put first on PATH, with a docker that only logs.
+
+    It appends its arguments to tmp_path/docker.log and the Dockerfile a build reads on stdin to
+    tmp_path/Dockerfile. Like a fresh sandbox, it has no lab-playwright image until one is built.
+    It keeps the lab.playwright.base label of the last build and prints it when the image is inspected.
+    """
+    stubs = tmp_path / "docker-stub"
+    stubs.mkdir()
+    body = f"""#!/bin/sh
+echo "$@" >> "{tmp_path}/docker.log"
+case "$1" in
+  build)
+    cat >> "{tmp_path}/Dockerfile"
+    for arg in "$@"; do
+      case "$arg" in lab.playwright.base=*) echo "${{arg#lab.playwright.base=}}" > "{tmp_path}/base-label" ;; esac
+    done ;;
+  image) case "$*" in *lab-playwright:*)
+    [ -f "{tmp_path}/Dockerfile" ] || exit 1
+    case "$*" in *lab.playwright.base*) cat "{tmp_path}/base-label" 2>/dev/null || true ;; esac ;; esac ;;
+esac
+"""
+    (stubs / "docker").write_text(body, encoding="utf-8")
+    (stubs / "docker").chmod(0o755)
+    return stubs

@@ -13,14 +13,14 @@
     {
       "name": "playwright",
       "version": "1.49.1",
-      "command": "docker run --rm --network host --ipc=host -e LAB_TARGET_URL=http://localhost:8000 -v $PWD/evidence:/evidence -v $PWD/.lab/tools:/lab-tools:ro mcr.microsoft.com/playwright/python:v1.49.1-noble python3 /lab-tools/check_pages.py /evidence/artifacts/pages.txt",
+      "command": "docker run --rm --network host --ipc=host -e LAB_TARGET_URL=http://localhost:8000 -v $PWD/evidence:/evidence -v $PWD/.lab/tools:/lab-tools:ro lab-playwright:1.49.1 python3 /lab-tools/check_pages.py /evidence/artifacts/pages.txt",
       "exit_code": 0,
       "output": "artifacts/run.json"
     },
     {
       "name": "axe-core",
       "version": "4.10.2",
-      "command": "docker run --rm --network host --ipc=host -e LAB_TARGET_URL=http://localhost:8000 -v $PWD/evidence:/evidence -v $PWD/.lab/tools:/lab-tools:ro mcr.microsoft.com/playwright/python:v1.49.1-noble python3 /lab-tools/check_pages.py /evidence/artifacts/pages.txt",
+      "command": "docker run --rm --network host --ipc=host -e LAB_TARGET_URL=http://localhost:8000 -v $PWD/evidence:/evidence -v $PWD/.lab/tools:/lab-tools:ro lab-playwright:1.49.1 python3 /lab-tools/check_pages.py /evidence/artifacts/pages.txt",
       "exit_code": 0,
       "output": "artifacts/axe.json"
     },

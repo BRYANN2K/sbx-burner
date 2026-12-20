@@ -10,9 +10,10 @@ variants:
     status: beta
     kit: kits/lab-tools
     # Docker's built-in Debian agent base. The browser does not live in it:
-    # tools/install.sh pulls the Playwright image below (by tag, until its
-    # digest is recorded there) and the agent checks the pages in it, on
-    # the sandbox's private Docker Engine.
+    # tools/install.sh builds the image lab-playwright:1.49.1 (the Playwright
+    # image below, by tag until its digest is recorded there, plus the
+    # playwright package at the same version) and the agent
+    # checks the pages in it, on the sandbox's private Docker Engine.
     #   mcr.microsoft.com/playwright/python:v1.49.1-noble
     #   (Playwright 1.49.1 with Chromium, Firefox and WebKit)
     # axe-core's version is set in tools/install.sh, which fetches it from npm
@@ -23,7 +24,7 @@ variants:
     status: planned
 
 run:
-  # The image pull is the slow part; a page takes seconds.
+  # The image pull and build are the slow part; a page takes seconds.
   timeout_minutes: 30
   # required: the recipe checks the pages of the user's app.
   # --target-app copies the user's project or repo into the sandbox and
@@ -36,14 +37,18 @@ run:
   shared_skills: [evidence-hygiene]
   network:
     # The agent only talks to the target (added by the runner) and its API
-    # host. The image pull, the axe-core download and apt are install-only
-    # and closed before the agent starts.
+    # host. The image pull, the image build, the axe-core download and apt are
+    # install-only and closed before the agent starts.
     allow: []
     install_allow:
-      # Playwright image: mcr.microsoft.com/playwright/python:v1.49.1-noble
+      # Playwright base image: mcr.microsoft.com/playwright/python:v1.49.1-noble
       # (manifest on mcr.microsoft.com, layers on its regional data hosts).
       - mcr.microsoft.com:443
       - "*.data.mcr.microsoft.com:443"
+      # PyPI: the pinned Playwright package (playwright==1.49.1), added to
+      # that image by lab_playwright_image.
+      - pypi.org:443
+      - files.pythonhosted.org:443
       # axe-core: the npm tarball of the version and its published sha512.
       - registry.npmjs.org:443
       # apt: docker client, python3 and curl, when the base lacks them.

@@ -100,3 +100,63 @@ lab_pipx() {
   PIPX_HOME=/opt/pipx PIPX_BIN_DIR="$LAB_BIN_DIR" lab_sudo env PIPX_HOME=/opt/pipx PIPX_BIN_DIR="$LAB_BIN_DIR" pipx install "$spec"
   lab_record "$bin" "${spec##*==}" "$licence"
 }
+
+# lab_playwright_image version [digest] → prints the tag lab-playwright:<version>.
+# A browser for the agent: Microsoft's Playwright image carries the browsers
+# and Python but not the playwright package, so this builds a derived image
+# with the package at the same version, on the sandbox's Docker Engine, and
+# checks that Chromium starts in it. The recipe opens, in install_allow,
+# mcr.microsoft.com:443 and "*.data.mcr.microsoft.com:443" (the base image)
+# and pypi.org:443 and files.pythonhosted.org:443 (the package).
+# Only the tag goes to stdout: tag="$(lab_playwright_image 1.49.1)".
+# digest, when recorded (sha256:<64 hex>), names the base image by content
+# and not by its tag. An existing tag is reused, not built again, unless a
+# digest is recorded and the image was not built from it.
+lab_playwright_image() {
+  local version="${1:-}" digest="${2:-}"
+  local repo="mcr.microsoft.com/playwright/python" label="lab.playwright.base" tag base built_from present=""
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || lab_die "lab_playwright_image: pin the version as X.Y.Z, got '${version}'"
+  if [ -n "$digest" ]; then
+    [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || lab_die "lab_playwright_image: the digest must be sha256:<64 hex digits>"
+    base="${repo}@${digest}"
+  else
+    base="${repo}:v${version}-noble"
+  fi
+  tag="lab-playwright:${version}"
+  command -v docker >/dev/null 2>&1 || lab_die "lab_playwright_image needs docker"
+  # The build labels the image with its base. With a recorded digest, an
+  # existing tag is trusted only when it was built from that same base: an
+  # image built from the tag, or from another digest, is built again.
+  if built_from="$(docker image inspect --format "{{index .Config.Labels \"${label}\"}}" "$tag" 2>/dev/null)"; then
+    present=1
+  fi
+  if [ -n "$present" ] && { [ -z "$digest" ] || [ "$built_from" = "$base" ]; }; then
+    lab_log "${tag} already present, not built again"
+  else
+    [ -z "$present" ] || lab_log "${tag} was built from ${built_from:-an unrecorded base}, not from the recorded digest: building it again"
+    docker pull --quiet "$base" >&2 \
+      || lab_die "pull failed: ${base} (are mcr.microsoft.com:443 and *.data.mcr.microsoft.com:443 in the recipe's run.network.install_allow?)"
+    # The base image's id and the digest it was pulled by: the value to record.
+    docker image inspect --format '{{.Id}} {{join .RepoDigests " "}}' "$base" >&2 || true
+    # The Dockerfile comes on stdin: the build has no context.
+    docker build --tag "$tag" --label "${label}=${base}" - >&2 <<DOCKERFILE || lab_die "build failed: ${tag} (are pypi.org:443 and files.pythonhosted.org:443 in the recipe's run.network.install_allow?)"
+FROM ${base}
+RUN pip install --no-cache-dir --break-system-packages playwright==${version}
+DOCKERFILE
+    lab_log "built ${tag} from ${base}"
+  fi
+  # The package must be at the pinned version and a browser must start: fail
+  # here, not in the middle of the agent's step.
+  docker run --rm --ipc=host -e PLAYWRIGHT_VERSION="$version" "$tag" python3 -c '
+import os
+from importlib.metadata import version
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    print("playwright", version("playwright"), "chromium", browser.version)
+    browser.close()
+assert version("playwright") == os.environ["PLAYWRIGHT_VERSION"], version("playwright")
+' >&2 || lab_die "${tag}: the playwright package is not at ${version} or Chromium does not start"
+  lab_record playwright "$version" Apache-2.0
+  printf '%s\n' "$tag"
+}

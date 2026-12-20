@@ -31,7 +31,7 @@ evidence.
      -e LAB_TARGET_URL="$LAB_TARGET_URL" \
      -v "$PWD/evidence:/evidence" \
      -v "$PWD/.lab/tools:/lab-tools:ro" \
-     mcr.microsoft.com/playwright/python:v1.49.1-noble \
+     lab-playwright:1.49.1 \
      python3 /lab-tools/check_pages.py /evidence/artifacts/pages.txt
    ```
 

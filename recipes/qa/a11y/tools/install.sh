@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Tools for qa/a11y, each at a fixed version.
-# Playwright and its browsers come as one container image, run on the
-# sandbox's private Docker Engine. axe-core is one JavaScript file, taken
-# from its npm tarball and left next to this script as .lab/tools/axe.min.js.
-# Both are fetched here so the agent's step needs no network but the target.
+# The browser lives in a container image, lab-playwright:<version>, run on
+# the sandbox's private Docker Engine: Microsoft's Playwright image (the
+# browsers) plus the playwright package at the same version. axe-core is one
+# JavaScript file, taken from its npm tarball and left next to this script as
+# .lab/tools/axe.min.js. Both are made here so the agent's step needs no
+# network but the target.
 #
 # A version is not a content pin. The two values that make it one,
 # PLAYWRIGHT_DIGEST and AXE_SHA512, are not recorded yet: until they are, the
-# image is trusted by its tag and the tarball by the integrity its own
+# base image is trusted by its tag and the tarball by the integrity its own
 # registry serves, which catches a corrupt download and not a substituted
 # package. Each run prints the values it observed; compare them with a
-# second source before recording them here.
+# second source before recording them here. The playwright package is fixed
+# by its version on PyPI.
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR
 # shellcheck source=../../../../kits/lab-tools/lab-install.sh
@@ -18,10 +21,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/lab-install.sh"
 TOOLS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 PLAYWRIGHT_VERSION=1.49.1
-PLAYWRIGHT_REPO="mcr.microsoft.com/playwright/python"
-PLAYWRIGHT_TAG="${PLAYWRIGHT_REPO}:v${PLAYWRIGHT_VERSION}-noble"
-# TODO(verify): record the image's digest before release, as sha256:<64 hex>.
-# Once set, the image is pulled by digest and the tag only names it locally.
+# TODO(verify): record the base image's digest before release, as
+# sha256:<64 hex>. Once set, the image is built from that content and the
+# base's tag is not read.
 PLAYWRIGHT_DIGEST=""
 AXE_VERSION=4.10.2
 AXE_TARBALL="axe-core-${AXE_VERSION}.tgz"
@@ -31,9 +33,6 @@ AXE_SHA512=""
 
 if [ -n "$PLAYWRIGHT_DIGEST" ]; then
   [[ "$PLAYWRIGHT_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || lab_die "PLAYWRIGHT_DIGEST must be sha256:<64 hex digits>"
-  PLAYWRIGHT_IMAGE="${PLAYWRIGHT_REPO}@${PLAYWRIGHT_DIGEST}"
-else
-  PLAYWRIGHT_IMAGE="$PLAYWRIGHT_TAG"
 fi
 if [ -n "$AXE_SHA512" ]; then
   [[ "$AXE_SHA512" =~ ^[0-9a-f]{128}$ ]] || lab_die "AXE_SHA512 must be 128 hex digits"
@@ -93,22 +92,17 @@ lab_log "installed axe-core ${AXE_VERSION} as ${TOOLS_DIR}/axe.min.js"
 
 # --- Playwright ---------------------------------------------------------------
 if [ -z "$PLAYWRIGHT_DIGEST" ]; then
-  lab_log "warning: PLAYWRIGHT_DIGEST is not recorded: the image is pinned by tag only; its digest is printed below"
+  lab_log "warning: PLAYWRIGHT_DIGEST is not recorded: the image is pinned by tag only; the base image's digest is printed below"
 fi
-docker pull --quiet "$PLAYWRIGHT_IMAGE"
-if [ -n "$PLAYWRIGHT_DIGEST" ]; then
-  # The agent runs the image by its tag, without network: name the verified
-  # content with it locally, so the tag is never resolved by the registry.
-  docker tag "$PLAYWRIGHT_IMAGE" "$PLAYWRIGHT_TAG"
-fi
-lab_record playwright "$PLAYWRIGHT_VERSION" Apache-2.0
+# Builds the image, prints the base image's id and digest (the value to
+# record above), checks the package's version and that Chromium starts in
+# it, and records the tool.
+PLAYWRIGHT_IMAGE="$(lab_playwright_image "$PLAYWRIGHT_VERSION" "$PLAYWRIGHT_DIGEST")"
 
-# The image must carry the Playwright package at the expected version, a
-# browser that starts, and axe-core must load in it at the expected version:
-# fail here, not in the middle of a page.
-docker run --rm --ipc=host -e AXE_VERSION="$AXE_VERSION" -e PLAYWRIGHT_VERSION="$PLAYWRIGHT_VERSION" -v "${TOOLS_DIR}:/lab-tools:ro" "$PLAYWRIGHT_IMAGE" python3 -c '
+# axe-core must load in that image at the expected version: fail here, not in
+# the middle of a page.
+docker run --rm --ipc=host -e AXE_VERSION="$AXE_VERSION" -v "${TOOLS_DIR}:/lab-tools:ro" "$PLAYWRIGHT_IMAGE" python3 -c '
 import os
-from importlib.metadata import version
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
     browser = p.chromium.launch()
@@ -116,11 +110,9 @@ with sync_playwright() as p:
     page.set_content("<!doctype html><html lang=en><title>t</title><main><h1>t</h1></main></html>")
     page.evaluate(open("/lab-tools/axe.min.js", encoding="utf-8").read())
     axe = page.evaluate("axe.version")
-    print("playwright", version("playwright"), "chromium", browser.version, "axe-core", axe)
+    print("chromium", browser.version, "axe-core", axe)
     browser.close()
 assert axe == os.environ["AXE_VERSION"], axe
-assert version("playwright") == os.environ["PLAYWRIGHT_VERSION"], version("playwright")
 '
-# The image id and the digest it was pulled by: the value to record above.
-docker image inspect --format '{{.Id}} {{join .RepoDigests " "}}' "$PLAYWRIGHT_IMAGE"
+docker image inspect --format '{{index .RepoTags 0}} {{.Id}}' "$PLAYWRIGHT_IMAGE"
 python3 --version

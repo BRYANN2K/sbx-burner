@@ -107,15 +107,15 @@ or a file that is not JSON, `summarize` on an unknown verdict or a repeated id.
 ## Variants
 
 - Linux: Docker's Debian agent base with `kits/lab-tools`. The browser runs
-  in the pinned image `mcr.microsoft.com/playwright/python:v1.49.1-noble`
-  (Playwright 1.49.1 with its browsers) on the sandbox's private Docker
-  Engine. The image is large, about 2 GB: it is pulled once per sandbox, at
-  install time, so the agent's step needs no network but the target.
+  in the image `lab-playwright:1.49.1` on the sandbox's private Docker Engine:
+  `mcr.microsoft.com/playwright/python:v1.49.1-noble` (the browsers) plus
+  the `playwright` package 1.49.1 from PyPI. The image is large, about 2 GB:
+  it is pulled and built once per sandbox, at install time, so the agent's step needs no network but the target.
 - macOS: planned, through macsbx.
 
 ## Licences
 
 | Tool | Licence | How it is used |
 | --- | --- | --- |
-| Playwright for Python 1.49.1 | Apache-2.0 | Container image `mcr.microsoft.com/playwright/python:v1.49.1-noble`, pulled at install time |
+| Playwright for Python 1.49.1 | Apache-2.0 | Container image `lab-playwright:1.49.1`, built at install time from `mcr.microsoft.com/playwright/python:v1.49.1-noble` (pulled) and the PyPI package `playwright==1.49.1` |
 | Chromium (in the image) | BSD-3-Clause and others | Executed only, inside the image |

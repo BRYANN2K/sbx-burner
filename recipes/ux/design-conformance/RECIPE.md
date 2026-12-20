@@ -196,11 +196,11 @@ $ python3 tools/design.py colors DESIGN.md ./my-app/src
 ## Variants
 
 - Linux: Docker's Debian agent base with `kits/lab-tools`. The browser runs
-  in the image `mcr.microsoft.com/playwright/python:v1.49.1-noble`
-  (Playwright 1.49.1 with its browsers) on the sandbox's private Docker
-  Engine. The image is large, about 2 GB: it is pulled once per sandbox, at
-  install time, so the agent's step needs no network but the target. The
-  image is fixed by version, not yet by content hash: the install step
+  in the image `lab-playwright:1.49.1` on the sandbox's private Docker Engine:
+  `mcr.microsoft.com/playwright/python:v1.49.1-noble` (the browsers) plus
+  the `playwright` package 1.49.1 from PyPI. The image is large, about 2 GB:
+  it is pulled and built once per sandbox, at install time, so the agent's step needs no network but the target. The
+  base image is fixed by version, not yet by content hash: the install step
   warns about it and prints the digest to record in `tools/install.sh`.
 - macOS: planned, through macsbx.
 
@@ -208,5 +208,5 @@ $ python3 tools/design.py colors DESIGN.md ./my-app/src
 
 | Tool | Licence | How it is used |
 | --- | --- | --- |
-| Playwright for Python 1.49.1 | Apache-2.0 | Container image `mcr.microsoft.com/playwright/python:v1.49.1-noble`, pulled at install time |
+| Playwright for Python 1.49.1 | Apache-2.0 | Container image `lab-playwright:1.49.1`, built at install time from `mcr.microsoft.com/playwright/python:v1.49.1-noble` (pulled) and the PyPI package `playwright==1.49.1` |
 | Chromium (in the image) | BSD-3-Clause and others | Executed only, inside the image |

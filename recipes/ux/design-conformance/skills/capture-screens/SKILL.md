@@ -170,7 +170,7 @@ the browser is not reached, and you say so.
    docker run --rm --network host --ipc=host \
      -e LAB_TARGET_URL="$LAB_TARGET_URL" -e SHOT_PATH=/ -e SHOT_VIEWPORT=1280x800 \
      -v "$PWD/evidence:/evidence" \
-     mcr.microsoft.com/playwright/python:v1.49.1-noble \
+     lab-playwright:1.49.1 \
      python3 /evidence/artifacts/shoot.py S1-built.png
    ```
 

@@ -69,14 +69,14 @@ that starts with `- [file:<name>]`. You do not parse it yourself:
   does not use the value as a colour (an id selector `#add { ... }`, an
   anchor `href="#fab"`), and say how many you dropped.
 - When a `.lab/scope.json` exists, contact only the hosts it lists.
-- The network is closed during your step: the Playwright image was pulled
+- The network is closed during your step: the Playwright image was built
   at install time. Do not route around a blocked request.
 
 ## Allowed tools
 
 - `docker`, to run the image
-  `mcr.microsoft.com/playwright/python:v1.49.1-noble` (Playwright 1.49.1,
-  Apache-2.0) with `--network host`.
+  `lab-playwright:1.49.1` (Playwright 1.49.1, Apache-2.0) with
+  `--network host`. It was built at install time; run no other image.
 - Playwright for Python inside that image, with Chromium.
 - `python3 .lab/tools/design.py screens FILE`, `tokens FILE` and
   `colors DESIGN SOURCE_DIR`.

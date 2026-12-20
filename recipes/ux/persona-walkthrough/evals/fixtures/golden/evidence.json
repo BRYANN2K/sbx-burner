@@ -13,7 +13,7 @@
     {
       "name": "playwright",
       "version": "1.49.1",
-      "command": "docker run -d --rm --name lab-walk --network host --ipc=host -e LAB_TARGET_URL=http://localhost:8000 -e WALK_VIEWPORT=390x844 -e WALK_LANG=fr-FR -v $PWD/evidence:/evidence mcr.microsoft.com/playwright/python:v1.49.1-noble python3 /evidence/artifacts/browser.py",
+      "command": "docker run -d --rm --name lab-walk --network host --ipc=host -e LAB_TARGET_URL=http://localhost:8000 -e WALK_VIEWPORT=390x844 -e WALK_LANG=fr-FR -v $PWD/evidence:/evidence lab-playwright:1.49.1 python3 /evidence/artifacts/browser.py",
       "exit_code": 0,
       "output": "artifacts/W1-steps.txt"
     },

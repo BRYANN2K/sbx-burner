@@ -164,7 +164,11 @@ def test_the_pinned_versions_agree_across_the_recipe():
     texts += [p.read_text(encoding="utf-8") for p in (RECIPE / "skills").rglob("SKILL.md")]
     axe = install.split("AXE_VERSION=")[1].split()[0]
     playwright = install.split("PLAYWRIGHT_VERSION=")[1].split()[0]
-    for text in texts:
+    # The agent runs the image the install builds; the recipe's own texts also name the base it is built from.
+    for text in texts[:2] + texts[3:]:
+        assert f"lab-playwright:{playwright}" in text
+        assert "docker run" not in text or not re.search(r"docker run[^`]*mcr\.microsoft\.com", text)
+    for text in texts[1:3]:
         assert f"playwright/python:v{playwright}-noble" in text
     for text in texts[:2] + texts[3:]:
         assert f"axe-core {axe}" in text
@@ -187,7 +191,7 @@ def axe_tarball(version: str = "4.10.2") -> bytes:
     return buf.getvalue()
 
 
-def run_install(tmp_path, tarball: bytes, published: bytes, pins: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+def run_install(tmp_path, docker_stub, tarball: bytes, published: bytes, pins: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     """Run install.sh in a fake workspace: curl serves `tarball` and the integrity of `published`, docker only logs.
 
     `pins` records values in the copy's pin lines (`AXE_SHA512`, `PLAYWRIGHT_DIGEST`), as a release would.
@@ -213,11 +217,9 @@ def run_install(tmp_path, tarball: bytes, published: bytes, pins: dict[str, str]
         f'echo "$1" >> "{tmp_path}/curl.log"\n'
         f'cp "{served}/$(basename "$1")" "$out"\n'
     )
-    docker = f'#!/bin/sh\necho "$@" >> "{tmp_path}/docker.log"\n'
-    for name, body in (("curl", curl), ("docker", docker)):
-        (stubs / name).write_text(body, encoding="utf-8")
-        (stubs / name).chmod(0o755)
-    env = dict(os.environ, PATH=f"{stubs}{os.pathsep}{os.environ['PATH']}")
+    (stubs / "curl").write_text(curl, encoding="utf-8")
+    (stubs / "curl").chmod(0o755)
+    env = dict(os.environ, PATH=f"{stubs}{os.pathsep}{docker_stub}{os.pathsep}{os.environ['PATH']}")
     return subprocess.run(["bash", str(tools / "install.sh")], cwd=tmp_path / "ws", env=env, capture_output=True, text=True, timeout=60)
 
 
@@ -225,9 +227,9 @@ needs_shell = pytest.mark.skipif(shutil.which("bash") is None or shutil.which("t
 
 
 @needs_shell
-def test_install_puts_the_verified_axe_core_next_to_the_tools(tmp_path):
+def test_install_puts_the_verified_axe_core_next_to_the_tools(tmp_path, docker_stub):
     data = axe_tarball()
-    proc = run_install(tmp_path, data, data)
+    proc = run_install(tmp_path, docker_stub, data, data)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert (tmp_path / "ws" / ".lab" / "tools" / "axe.min.js").read_text(encoding="utf-8") == "/* axe */\n"
     assert (tmp_path / "curl.log").read_text(encoding="utf-8").splitlines() == [
@@ -237,12 +239,23 @@ def test_install_puts_the_verified_axe_core_next_to_the_tools(tmp_path):
     manifest = (tmp_path / "ws" / ".lab" / "tools-installed.tsv").read_text(encoding="utf-8")
     assert "axe-core\t4.10.2\tMPL-2.0" in manifest
     assert "playwright\t1.49.1\tApache-2.0" in manifest
-    assert "pull --quiet mcr.microsoft.com/playwright/python:v1.49.1-noble" in (tmp_path / "docker.log").read_text(encoding="utf-8")
+    log = (tmp_path / "docker.log").read_text(encoding="utf-8")
+    assert "pull --quiet mcr.microsoft.com/playwright/python:v1.49.1-noble" in log
+    # The agent's image is built from it, with the package, and axe-core is tried in that image.
+    assert "build --tag lab-playwright:1.49.1 -" in log
+    assert (tmp_path / "Dockerfile").read_text(encoding="utf-8") == (
+        "FROM mcr.microsoft.com/playwright/python:v1.49.1-noble\n"
+        "RUN pip install --no-cache-dir --break-system-packages playwright==1.49.1\n"
+    )
+    runs = [line for line in log.splitlines() if line.startswith("run ")]
+    assert len(runs) == 2 and all("lab-playwright:1.49.1 python3 -c" in line for line in runs)
+    assert "AXE_VERSION=4.10.2" in runs[1] and "/lab-tools:ro" in runs[1]
+    assert "docker run" not in log and not any("mcr.microsoft.com" in line for line in runs)
 
 
 @needs_shell
-def test_install_refuses_a_tarball_that_differs_from_its_published_sha512(tmp_path):
-    proc = run_install(tmp_path, axe_tarball(), b"another tarball")
+def test_install_refuses_a_tarball_that_differs_from_its_published_sha512(tmp_path, docker_stub):
+    proc = run_install(tmp_path, docker_stub, axe_tarball(), b"another tarball")
     assert proc.returncode != 0
     assert "sha512" in proc.stderr
     assert not (tmp_path / "ws" / ".lab" / "tools" / "axe.min.js").exists()
@@ -251,17 +264,17 @@ def test_install_refuses_a_tarball_that_differs_from_its_published_sha512(tmp_pa
 
 
 @needs_shell
-def test_install_refuses_another_version_of_axe_core(tmp_path):
+def test_install_refuses_another_version_of_axe_core(tmp_path, docker_stub):
     data = axe_tarball("4.0.0")
-    proc = run_install(tmp_path, data, data)
+    proc = run_install(tmp_path, docker_stub, data, data)
     assert proc.returncode != 0
     assert not (tmp_path / "ws" / ".lab" / "tools" / "axe.min.js").exists()
 
 
 @needs_shell
-def test_install_says_which_pins_are_not_recorded_and_prints_the_values_to_record(tmp_path):
+def test_install_says_which_pins_are_not_recorded_and_prints_the_values_to_record(tmp_path, docker_stub):
     data = axe_tarball()
-    proc = run_install(tmp_path, data, data)
+    proc = run_install(tmp_path, docker_stub, data, data)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert (
         f"AXE_SHA512 is not recorded: axe-core is checked against the registry only; observed sha512 {hashlib.sha512(data).hexdigest()}"
@@ -272,20 +285,20 @@ def test_install_says_which_pins_are_not_recorded_and_prints_the_values_to_recor
 
 
 @needs_shell
-def test_install_checks_a_recorded_sha512_without_asking_the_registry(tmp_path):
+def test_install_checks_a_recorded_sha512_without_asking_the_registry(tmp_path, docker_stub):
     data = axe_tarball()
     # The registry publishes another integrity: it is not consulted once the hash is recorded.
-    proc = run_install(tmp_path, data, b"what the registry says", pins={"AXE_SHA512": hashlib.sha512(data).hexdigest()})
+    proc = run_install(tmp_path, docker_stub, data, b"what the registry says", pins={"AXE_SHA512": hashlib.sha512(data).hexdigest()})
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert (tmp_path / "curl.log").read_text(encoding="utf-8").splitlines() == ["https://registry.npmjs.org/axe-core/-/axe-core-4.10.2.tgz"]
     assert "AXE_SHA512 is not recorded" not in proc.stderr
 
 
 @needs_shell
-def test_install_refuses_a_tarball_that_differs_from_the_recorded_sha512(tmp_path):
+def test_install_refuses_a_tarball_that_differs_from_the_recorded_sha512(tmp_path, docker_stub):
     # The registry serves a substituted package with a matching integrity: only the recorded hash catches it.
     data = axe_tarball()
-    proc = run_install(tmp_path, data, data, pins={"AXE_SHA512": hashlib.sha512(b"the release").hexdigest()})
+    proc = run_install(tmp_path, docker_stub, data, data, pins={"AXE_SHA512": hashlib.sha512(b"the release").hexdigest()})
     assert proc.returncode != 0
     assert "sha512" in proc.stderr
     assert not (tmp_path / "ws" / ".lab" / "tools" / "axe.min.js").exists()
@@ -293,24 +306,26 @@ def test_install_refuses_a_tarball_that_differs_from_the_recorded_sha512(tmp_pat
 
 
 @needs_shell
-def test_install_pulls_and_runs_the_image_by_its_recorded_digest(tmp_path):
+def test_install_pulls_and_runs_the_image_by_its_recorded_digest(tmp_path, docker_stub):
     data = axe_tarball()
     digest = "sha256:" + "ab" * 32
-    proc = run_install(tmp_path, data, data, pins={"PLAYWRIGHT_DIGEST": digest})
+    proc = run_install(tmp_path, docker_stub, data, data, pins={"PLAYWRIGHT_DIGEST": digest})
     assert proc.returncode == 0, proc.stdout + proc.stderr
     log = (tmp_path / "docker.log").read_text(encoding="utf-8")
     assert f"pull --quiet mcr.microsoft.com/playwright/python@{digest}" in log
     assert "pull --quiet mcr.microsoft.com/playwright/python:" not in log
-    # The agent's docker run uses the tag: it names the verified image, locally.
-    assert f"tag mcr.microsoft.com/playwright/python@{digest} mcr.microsoft.com/playwright/python:v1.49.1-noble" in log
+    # The agent's docker run uses lab-playwright: it is built from the verified content, never from the tag.
+    assert (tmp_path / "Dockerfile").read_text(encoding="utf-8").splitlines()[0] == f"FROM mcr.microsoft.com/playwright/python@{digest}"
+    assert "python:v1.49.1-noble" not in log
+    assert "lab-playwright:1.49.1 python3 -c" in log
     assert "PLAYWRIGHT_DIGEST is not recorded" not in proc.stderr
 
 
 @needs_shell
 @pytest.mark.parametrize("pins", [{"AXE_SHA512": "abc123"}, {"PLAYWRIGHT_DIGEST": "latest"}])
-def test_install_refuses_a_malformed_pin(tmp_path, pins):
+def test_install_refuses_a_malformed_pin(tmp_path, docker_stub, pins):
     data = axe_tarball()
-    proc = run_install(tmp_path, data, data, pins=pins)
+    proc = run_install(tmp_path, docker_stub, data, data, pins=pins)
     assert proc.returncode != 0
     assert next(iter(pins)) in proc.stderr
     assert not (tmp_path / "curl.log").exists()

@@ -60,7 +60,7 @@ note that starts with `- [file:<name>]`. Personas are its headings
   friction. A trouble that is yours (a selector, the script, the tooling)
   is not a friction either: fix it and go on.
 - When a `.lab/scope.json` exists, contact only the hosts it lists.
-- The network is closed during your step: the Playwright image was pulled
+- The network is closed during your step: the Playwright image was built
   at install time. Do not route around a blocked request.
 - A real browser, always. Never decide what a persona would meet from
   `curl`, from the source code or from a guess.
@@ -68,8 +68,8 @@ note that starts with `- [file:<name>]`. Personas are its headings
 ## Allowed tools
 
 - `docker`, to run the image
-  `mcr.microsoft.com/playwright/python:v1.49.1-noble` (Playwright 1.49.1,
-  Apache-2.0) with `--network host`.
+  `lab-playwright:1.49.1` (Playwright 1.49.1, Apache-2.0) with
+  `--network host`. It was built at install time; run no other image.
 - Playwright for Python inside that image, with Chromium.
 - `python3 .lab/tools/personas.py list FILE` and `summarize FILE`.
 - Standard shell tools to write files.
