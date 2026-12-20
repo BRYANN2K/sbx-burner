@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -206,3 +207,104 @@ def test_make_and_stats_agree(tool, tmp_path, capsys):
     read = tool.stats(out.read_text())
     assert read["files"] == ["calc.py", "new.py"]
     assert made == {"files": 2, "added": read["added"], "removed": read["removed"]}
+
+
+def test_make_warns_about_files_named_like_credentials(tool, tmp_path, capsys):
+    repo = make_repo(tmp_path)
+    (repo / "conf").mkdir()
+    (repo / ".env").write_text("TOKEN=x\n", encoding="utf-8")
+    (repo / "conf" / "server.pem").write_text("k\n", encoding="utf-8")
+    (repo / ".env.example").write_text("TOKEN=\n", encoding="utf-8")
+    (repo / "keys.py").write_text("x = 1\n", encoding="utf-8")
+    out = tmp_path / "p.patch"
+    assert tool.main(["make", str(repo), str(out)]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {"files": 4, "added": 4, "removed": 0}
+    warned = [line for line in captured.err.splitlines() if line.startswith("devpatch: warning: ")]
+    assert len(warned) == 2
+    assert ".env is in the patch" in warned[0] and "conf/server.pem is in the patch" in warned[1]
+
+
+def test_make_is_silent_on_stderr_without_such_a_file(tool, tmp_path, capsys):
+    repo = make_repo(tmp_path)
+    (repo / "new.py").write_text("x = 1\n", encoding="utf-8")
+    assert tool.main(["make", str(repo), str(tmp_path / "p.patch")]) == 0
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(
+    ("name", "flagged"),
+    [
+        (".env", True),
+        ("app/.env.production", True),
+        ("deploy/id_ed25519", True),
+        ("tls/site.KEY", True),
+        (".npmrc", True),
+        (".env.example", False),
+        ("id_ed25519.pub", False),
+        ("environment.py", False),
+        ("docs/keys.md", False),
+    ],
+)
+def test_suspect_goes_by_file_name(tool, name, flagged):
+    assert tool.suspect([name]) == ([name] if flagged else [])
+
+
+INSTALL = TOOL.parent / "install.sh"
+SKILL = TOOL.parent.parent / "skills" / "patch-loop" / "SKILL.md"
+
+
+def run_install(tmp_path: Path, present: tuple[str, ...]) -> tuple[subprocess.CompletedProcess, str]:
+    """install.sh with a stub kit helper, on a PATH that holds only the tools in ``present``."""
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    for name in ("install.sh", "devpatch.py"):
+        shutil.copy(TOOL.parent / name, tools / name)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    real = {name: shutil.which(name) for name in ("git", "python3", "dirname", "ln")}
+    for name in ("dirname", "ln", *present):
+        (bin_dir / name).symlink_to(real[name])
+    # The stub records what apt was asked for and "installs" it as a link to the host's tool.
+    (tools / "lab-install.sh").write_text(
+        'lab_log() { echo "[lab] $*"; }\n'
+        'lab_apt() {\n  echo "$*" >> "$APT_LOG"\n  local p\n'
+        '  for p in "$@"; do case "$p" in git) ln -s "$REAL_GIT" "$BIN/git" ;; python3) ln -s "$REAL_PY" "$BIN/python3" ;; esac; done\n}\n',
+        encoding="utf-8",
+    )
+    log = tmp_path / "apt.log"
+    env = {"PATH": str(bin_dir), "BIN": str(bin_dir), "APT_LOG": str(log), "REAL_GIT": real["git"], "REAL_PY": real["python3"]}
+    proc = subprocess.run([shutil.which("bash"), str(tools / "install.sh")], env=env, capture_output=True, text=True, check=False)
+    return proc, log.read_text(encoding="utf-8") if log.exists() else ""
+
+
+def test_install_adds_git_and_python_with_apt_on_an_image_without_them(tmp_path):
+    proc, apt = run_install(tmp_path, present=())
+    assert proc.returncode == 0, proc.stderr
+    assert apt.split() == ["git", "python3"]
+    assert "devpatch.py ready" in proc.stdout
+
+
+def test_install_adds_only_what_is_missing(tmp_path):
+    proc, apt = run_install(tmp_path, present=("git",))
+    assert proc.returncode == 0, proc.stderr
+    assert apt.split() == ["python3"]
+
+
+def test_install_calls_no_apt_when_both_are_there(tmp_path):
+    proc, apt = run_install(tmp_path, present=("git", "python3"))
+    assert proc.returncode == 0, proc.stderr
+    assert apt == ""
+
+
+def test_the_recipe_opens_the_apt_hosts_for_the_install_step_only():
+    text = (TOOL.parent.parent / "recipe.yaml").read_text(encoding="utf-8")
+    allow, install_allow = text.split("install_allow:")[0], text.split("install_allow:")[1]
+    assert "allow: []" in allow
+    assert "deb.debian.org:80" in install_allow and "security.debian.org:80" in install_allow
+
+
+def test_the_skill_runs_python_tests_without_writing_bytecode():
+    lines = [line for line in SKILL.read_text(encoding="utf-8").splitlines() if "python3 -m unittest -q; echo" in line]
+    assert len(lines) == 2
+    assert all("PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -q; echo" in line for line in lines)
