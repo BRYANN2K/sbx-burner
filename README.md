@@ -2,7 +2,7 @@
 
 **burner runs coding agents inside disposable Docker Sandboxes to work through security recipes, and hands you a report with proof.**
 
-- **Recipes.** 11 DevSecOps and 7 pentest recipes: pick one, give it a target and a scope, get findings.
+- **Recipes.** 11 DevSecOps, 7 pentest and 1 QA recipe: pick one, give it a target and a scope, get findings.
 - **Sandboxes.** Each run lives in its own `sbx` VM. Burn it when the run ends, or keep it to look around.
 - **Subscriptions, not API keys.** You sign in once through `sbx run <agent>`. Credentials stay on the host.
 - **One TUI.** Setup, scope, agent, model, plan, live view and reports all happen in `burner`. Every screen has a CLI equivalent.
@@ -80,6 +80,7 @@ Linux variants are beta. macOS variants are planned.
 | devsecops | `pr-security-review` | Reviews a pull request diff; reports only proven issues. |
 | devsecops | `fuzzing` | Fuzzes C and Go harnesses, then dedupes and classifies crashes. |
 | devsecops | `gate` | Runs secrets, SCA, SAST, IaC and licence checks; decides pass or fail. |
+| qa | `scenarios` | Plays a spec's try scenarios in a real browser; one verdict per scenario. |
 
 Nine `apple` recipes (iOS audit, Mach-O triage, Xcode CI and others) are planned and need [macsbx](https://github.com/BRYANN2K/macsbx). Details: [docs/roadmap.md](docs/roadmap.md).
 
@@ -96,6 +97,16 @@ Sign in once with `sbx run <agent> <folder>`, then quit. sbx keeps the credentia
 | opencode | `sbx run opencode <folder>`, providers set in OpenCode | yes |
 
 Pass `--acp` to drive the agent over the Agent Client Protocol. `burner acp agents` lists the wired agents. Devin keeps a real token inside the sandbox; read [Scope and safety](docs/scope-and-safety.md#credentials) first.
+
+## Try a pull request's scenarios
+
+`qa/scenarios` plays the scenarios a spec asks you to try by hand. Put them in a JSON file, a list of strings or a Stip try block (`{"command": "...", "scenarios": ["Open / and read hi.", "Failure path: an empty name is refused."]}`), and point the recipe at the app:
+
+```sh
+python -m lab run qa/scenarios --target-app ./my-app --app-cmd "python3 -m http.server 8000" --app-port 8000 --prompt-file try.json
+```
+
+The agent starts nothing itself: burner runs the app in the sandbox, the agent drives Chromium through Playwright against it and never edits it. Each scenario gets a verdict, `pass`, `fail` or `blocked`, with the steps taken, a screenshot, the console errors and the failed requests. `report.md` shows `Scenarios: <p> passed, <f> failed, <b> blocked`, `report.json` holds the counts under `metrics`, and each failed scenario is a finding. No scope file is needed for `--target-app`. Details: [recipes/qa/scenarios/RECIPE.md](recipes/qa/scenarios/RECIPE.md).
 
 ## Preview a pull request
 

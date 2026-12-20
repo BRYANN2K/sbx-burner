@@ -198,6 +198,18 @@ The path digest is computed on the host before the mount. It reads every file on
 
 `report.json` also holds `run.operator_notes` and `run.asks`. See [Live runs](live-runs.md).
 
+### Metrics in the report
+
+`report.json` holds a top-level `metrics` object, copied from the `metrics` of the evidence. It is `{}` when the evidence has none. A recipe names its own metrics in its `AGENTS.md`, and an eval can assert them with a `metric` check.
+
+When `metrics` holds `scenarios_total`, `report.md` shows one line under the summary:
+
+```
+Scenarios: 1 passed, 1 failed, 0 blocked
+```
+
+The three numbers are `scenarios_passed`, `scenarios_failed` and `scenarios_blocked`. The `qa/scenarios` recipe writes them: its `tools/scenarios.py summarize` counts the verdicts of `artifacts/scenarios.json`.
+
 ## Runner
 
 ```
