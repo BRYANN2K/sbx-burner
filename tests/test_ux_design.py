@@ -1,10 +1,18 @@
-"""Unit tests for recipes/ux/design-conformance/tools/design.py."""
+"""Unit tests for recipes/ux/design-conformance: tools/design.py, the golden fixture and the recipe's texts."""
 
 import importlib.util
 import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import textwrap
 from pathlib import Path
 
 import pytest
+
+from lab import recipe, runner
 
 ROOT = Path(__file__).resolve().parent.parent
 RECIPE = ROOT / "recipes" / "ux" / "design-conformance"
@@ -257,3 +265,222 @@ def test_colors_exits_2_when_the_source_is_not_a_folder(tool, tmp_path, capsys):
     design = str(put(tmp_path, "DESIGN.md", DESIGN))
     assert tool.main(["colors", design, str(tmp_path / "nope")]) == 2
     assert "not a folder" in capsys.readouterr().err
+
+
+# --- the golden fixture --------------------------------------------------------
+
+GOLDEN = RECIPE / "evals" / "fixtures" / "golden"
+
+
+def golden(name: str):
+    return json.loads((GOLDEN / "artifacts" / name).read_text(encoding="utf-8"))
+
+
+def test_the_golden_fixture_agrees_with_the_tool(tool):
+    design = (GOLDEN / "artifacts" / "DESIGN.md").read_text(encoding="utf-8")
+    assert golden("design-screens.json") == tool.screens(design)
+    assert golden("tokens.json") == tool.tokens(design)
+    listed, recorded = golden("design-screens.json"), golden("screens.json")
+    assert [s["name"] for s in recorded] == [s["name"] for s in listed]
+    assert [s["id"] for s in recorded] == [f"S{n}" for n in range(1, len(listed) + 1)]
+    for screen, source in zip(recorded, listed, strict=True):
+        assert set(screen) == {"id", "name", "url", "design", "built", "states", "gaps", "note"}
+        assert {key: state["expected"] for key, state in screen["states"].items()} == source["states"]
+        for state in screen["states"].values():
+            assert set(state) == {"expected", "screenshot", "shown", "note"}
+        for gap in screen["gaps"]:
+            assert set(gap) == {"what", "design", "built"}
+            assert (gap["design"], gap["built"]) == (screen["design"], screen["built"])
+        images = [screen["design"], screen["built"], *(state["screenshot"] for state in screen["states"].values())]
+        for image in filter(None, images):
+            assert (GOLDEN / image).is_file(), image
+
+
+def test_the_golden_evidence_counts_what_its_artifacts_hold():
+    evidence = json.loads((GOLDEN / "evidence.json").read_text(encoding="utf-8"))
+    recorded, off_token = golden("screens.json"), golden("colors.json")
+    assert evidence["metrics"] == {
+        "screens": len(recorded),
+        "screens_compared": sum(1 for s in recorded if s["design"] and s["built"]),
+        "gaps": sum(len(s["gaps"]) for s in recorded),
+        "off_token_colors": len(off_token),
+    }
+    # One finding per colour outside the tokens, with its file and line; a gap is never one.
+    assert [(f["id"], f["severity"], f["rule"], f["location"], f["target"]) for f in evidence["findings"]] == [
+        (f"UX-C{n}", "low", c["color"], f"{c['file']}:{c['line']}", f"app/{c['file']}") for n, c in enumerate(off_token, start=1)
+    ]
+    listed = {a["path"] for a in evidence["artifacts"]}
+    assert {"artifacts/screens.json", "artifacts/colors.json", "artifacts/tokens.json", "artifacts/DESIGN.md"} <= listed
+    for path in listed:
+        assert (GOLDEN / path).is_file(), path
+
+
+# --- the recipe's texts --------------------------------------------------------
+
+SKILL = "skills/capture-screens/SKILL.md"
+
+
+def recipe_texts() -> dict[str, str]:
+    names = ("AGENTS.md", "RECIPE.md", "recipe.yaml", SKILL, "tools/install.sh")
+    return {name: (RECIPE / name).read_text(encoding="utf-8") for name in names}
+
+
+def test_every_text_names_the_image_the_install_pulls():
+    texts = recipe_texts()
+    version = texts["tools/install.sh"].split("PLAYWRIGHT_VERSION=")[1].split()[0]
+    for name in ("AGENTS.md", "RECIPE.md", "recipe.yaml", SKILL):
+        assert f"playwright/python:v{version}-noble" in texts[name], name
+
+
+def test_the_texts_say_a_gap_informs_and_a_colour_is_a_finding():
+    texts = recipe_texts()
+    readme = " ".join(texts["RECIPE.md"].split())
+    assert "A visual gap informs. A colour outside the tokens is a finding." in readme
+    assert "rgb()" in readme  # what the hex scan misses is stated
+    agents = " ".join(texts["AGENTS.md"].split())
+    assert "A visual gap informs." in agents
+    assert "A colour outside the tokens is a finding." in agents
+    for name in ("AGENTS.md", SKILL):
+        assert "never edit" in " ".join(texts[name].lower().split()), name
+        for command in ("design.py screens", "design.py tokens", "design.py colors"):
+            assert command in texts[name], (name, command)
+
+
+def test_the_recipe_takes_an_app_or_a_url_and_needs_no_scope_for_an_app():
+    loaded = recipe.load(RECIPE)
+    assert loaded.run["target"] == "required"
+    assert loaded.targets == ["app", "url"]
+    assert loaded.config["scope"] == "optional"
+    assert loaded.network_allow == []
+
+
+def skill_block(marker: str) -> str:
+    """The body of the skill's code block that holds `marker`, without its indentation."""
+    skill = (RECIPE / SKILL).read_text(encoding="utf-8")
+    for block in re.findall(r"^( *)```\w+\n(.*?)^\1```", skill, re.S | re.M):
+        if marker in block[1]:
+            return textwrap.dedent(block[1])
+    raise AssertionError(f"no code block with {marker!r} in the skill")
+
+
+def extract_design(tmp_path, notes) -> tuple[subprocess.CompletedProcess, Path]:
+    """Run the skill's extraction script on the TASK.md the runner writes for `notes`."""
+    app = tmp_path / "app"
+    put(app, "index.html", "<h1>notes</h1>\n")
+    plan = runner.build_plan(
+        recipe.load(RECIPE),
+        runs_dir=tmp_path / "runs",
+        target_app=str(app),
+        app_cmd="python3 -m http.server 8000",
+        app_port=8000,
+        operator_notes=notes,
+    )
+    work = tmp_path / "ws"
+    put(work, "TASK.md", runner.task_markdown(plan))
+    script = skill_block('open("TASK.md"')
+    assert script.startswith("mkdir -p evidence/artifacts\n")
+    proc = subprocess.run(["bash", "-c", script], cwd=work, capture_output=True, text=True, timeout=60)
+    return proc, work / "evidence" / "artifacts" / "DESIGN.md"
+
+
+@pytest.mark.parametrize("notes_before", [[], [{"source": "prompt", "text": "Only the list."}]])
+def test_the_skill_gets_design_md_back_out_of_the_runner_task_md(tool, tmp_path, notes_before):
+    proc, out = extract_design(tmp_path, [*notes_before, {"source": "file:DESIGN.md", "text": DESIGN}])
+    assert proc.returncode == 0, proc.stderr
+    assert out.read_text(encoding="utf-8") == DESIGN
+    # The frontmatter survives the trip: the tokens are read from the copy.
+    assert tool.tokens(out.read_text(encoding="utf-8"))["primary"] == "#1a73e8"
+
+
+def test_the_skill_says_so_when_task_md_holds_no_design_md(tmp_path):
+    proc, out = extract_design(tmp_path, [{"source": "prompt", "text": "Only the list."}])
+    assert proc.returncode == 1
+    assert proc.stderr.strip() == "no DESIGN.md in TASK.md: no file note under 'Operator notes'"
+    assert not out.exists()
+
+
+def pair(tmp_path, capture: str) -> subprocess.CompletedProcess:
+    """Run the skill's pairing script for `capture`, in a workspace with an app/ folder."""
+    script = skill_block("shutil.copyfile").replace('capture="design/screens/note-list.png"', f"capture={shlex.quote(capture)}")
+    assert shlex.quote(capture) in script
+    (tmp_path / "evidence" / "artifacts").mkdir(parents=True, exist_ok=True)
+    return subprocess.run(["bash", "-c", script], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+
+
+def test_the_skill_pairs_a_capture_and_reads_its_size(tmp_path):
+    shot = tmp_path / "app" / "design" / "screens" / "note-list.png"
+    shot.parent.mkdir(parents=True)
+    shot.write_bytes((GOLDEN / "artifacts" / "S1-design.png").read_bytes())
+    proc = pair(tmp_path, "design/screens/note-list.png")
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.split() == ["evidence/artifacts/S1-design.png", "320x200"]
+    assert (tmp_path / "evidence" / "artifacts" / "S1-design.png").read_bytes() == shot.read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("capture", "message"),
+    [
+        ("../secret.png", "not a path inside the project"),
+        ("design/../../secret.png", "not a path inside the project"),
+        ("/etc/hostname", "not a path inside the project"),
+        ("https://example.com/a.png", "not a path inside the project"),
+        ("link.png", "not a path inside the project"),
+        ("design/missing.png", "not in the project"),
+    ],
+)
+def test_the_skill_never_takes_a_capture_from_outside_the_project(tmp_path, capture, message):
+    (tmp_path / "app" / "design").mkdir(parents=True)
+    (tmp_path / "secret.png").write_bytes(b"secret")
+    (tmp_path / "app" / "link.png").symlink_to(tmp_path / "secret.png")
+    proc = pair(tmp_path, capture)
+    assert proc.returncode == 1
+    assert message in proc.stderr
+    assert list((tmp_path / "evidence" / "artifacts").iterdir()) == []
+
+
+def test_the_skill_script_is_python_and_is_the_one_in_the_fixture():
+    script = skill_block("sync_playwright")
+    compile(script, "shoot.py", "exec")
+    assert (GOLDEN / "artifacts" / "shoot.py").read_text(encoding="utf-8") == script
+    # Holding and failing requests happens in the browser, and the screenshot is always taken.
+    for needle in ("page.route(", "route.fulfill(status=500", "page.screenshot("):
+        assert needle in script
+
+
+# --- tools/install.sh, with docker stubbed -------------------------------------
+
+needs_bash = pytest.mark.skipif(shutil.which("bash") is None, reason="bash missing")
+IMAGE = "mcr.microsoft.com/playwright/python"
+
+
+def run_install(tmp_path, digest: str = "") -> subprocess.CompletedProcess:
+    """Run install.sh in a fake workspace where docker only logs its arguments."""
+    tools = tmp_path / "ws" / ".lab" / "tools"
+    tools.mkdir(parents=True)
+    script = (RECIPE / "tools" / "install.sh").read_text(encoding="utf-8")
+    assert '\nPLAYWRIGHT_DIGEST=""\n' in script
+    put(tools, "install.sh", script.replace('\nPLAYWRIGHT_DIGEST=""\n', f'\nPLAYWRIGHT_DIGEST="{digest}"\n'))
+    shutil.copy2(ROOT / "kits" / "lab-tools" / "lab-install.sh", tools)
+    stub = put(tmp_path / "bin", "docker", f'#!/bin/sh\necho "$@" >> "{tmp_path}/docker.log"\n')
+    stub.chmod(0o755)
+    env = dict(os.environ, PATH=f"{stub.parent}{os.pathsep}{os.environ['PATH']}")
+    return subprocess.run(["bash", str(tools / "install.sh")], cwd=tmp_path / "ws", env=env, capture_output=True, text=True, timeout=60)
+
+
+@needs_bash
+def test_install_pulls_the_image_by_tag_and_says_the_digest_is_not_recorded(tmp_path):
+    proc = run_install(tmp_path)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert f"pull --quiet {IMAGE}:v1.49.1-noble" in (tmp_path / "docker.log").read_text(encoding="utf-8")
+    assert "PLAYWRIGHT_DIGEST is not recorded: the image is pinned by tag only" in proc.stderr
+    assert "playwright\t1.49.1\tApache-2.0" in (tmp_path / "ws" / ".lab" / "tools-installed.tsv").read_text(encoding="utf-8")
+
+
+@needs_bash
+def test_install_pulls_a_recorded_digest_and_names_it_with_the_tag(tmp_path):
+    digest = "sha256:" + "ab" * 32
+    proc = run_install(tmp_path, digest)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    log = (tmp_path / "docker.log").read_text(encoding="utf-8").splitlines()
+    assert f"pull --quiet {IMAGE}@{digest}" in log
+    assert f"tag {IMAGE}@{digest} {IMAGE}:v1.49.1-noble" in log

@@ -1,0 +1,108 @@
+{
+  "schema_version": "1",
+  "recipe": "ux/design-conformance",
+  "summary": "1 screen of DESIGN.md opened in Chromium (Playwright 1.49.1) against http://localhost:8000: 1 compared to its capture, 1 gap, 1 colour outside the tokens. Note list: the \"New note\" button is filled blue on the capture and outlined red on the built screen. Its error state was reached and does not show \"Could not load. Retry.\": the list stays blank. The gaps are a model's reading of two images: they inform only.",
+  "tools_run": [
+    {
+      "name": "design",
+      "version": "1",
+      "command": "python3 .lab/tools/design.py screens evidence/artifacts/DESIGN.md",
+      "exit_code": 0,
+      "output": "artifacts/design-screens.json"
+    },
+    {
+      "name": "design",
+      "version": "1",
+      "command": "python3 .lab/tools/design.py tokens evidence/artifacts/DESIGN.md",
+      "exit_code": 0,
+      "output": "artifacts/tokens.json"
+    },
+    {
+      "name": "playwright",
+      "version": "1.49.1",
+      "command": "docker run --rm --network host --ipc=host -e LAB_TARGET_URL=http://localhost:8000 -e SHOT_PATH=/ -e SHOT_VIEWPORT=320x200 -v $PWD/evidence:/evidence mcr.microsoft.com/playwright/python:v1.49.1-noble python3 /evidence/artifacts/shoot.py S1-built.png",
+      "exit_code": 0,
+      "output": "artifacts/S1-built.png"
+    },
+    {
+      "name": "design",
+      "version": "1",
+      "command": "python3 .lab/tools/design.py colors evidence/artifacts/DESIGN.md app",
+      "exit_code": 0,
+      "output": "artifacts/colors.json"
+    }
+  ],
+  "findings": [
+    {
+      "id": "UX-C1",
+      "title": "#ff0000 is not a design token (app.css:4)",
+      "severity": "low",
+      "target": "app/app.css",
+      "location": "app.css:4",
+      "tool": "design",
+      "rule": "#ff0000",
+      "description": "Line 4 of app.css reads \"border: 1px solid #ff0000;\". #ff0000 is not a value of the colors of DESIGN.md (primary #1a73e8, text.primary #222222, surface #ffffff).",
+      "proof": {
+        "poc": "python3 .lab/tools/design.py colors evidence/artifacts/DESIGN.md app\nsed -n '4p' app/app.css",
+        "artifacts": [
+          "artifacts/colors.json",
+          "artifacts/tokens.json"
+        ]
+      },
+      "remediation": "Use a token of DESIGN.md, or have the colour added to its colors."
+    }
+  ],
+  "hypotheses": [],
+  "artifacts": [
+    {
+      "path": "artifacts/DESIGN.md",
+      "description": "The DESIGN.md given with --prompt-file"
+    },
+    {
+      "path": "artifacts/design-screens.json",
+      "description": "The screens read from DESIGN.md"
+    },
+    {
+      "path": "artifacts/tokens.json",
+      "description": "The colour tokens read from DESIGN.md"
+    },
+    {
+      "path": "artifacts/screens.json",
+      "description": "One entry per screen: capture, screenshot, states and gaps"
+    },
+    {
+      "path": "artifacts/colors.json",
+      "description": "The hex colours of the source that are not a token"
+    },
+    {
+      "path": "artifacts/shoot.py",
+      "description": "The Playwright script that took the screenshots"
+    },
+    {
+      "path": "artifacts/S1-design.png",
+      "description": "The capture of \"Note list\" named in DESIGN.md"
+    },
+    {
+      "path": "artifacts/S1-built.png",
+      "description": "The built \"Note list\""
+    },
+    {
+      "path": "artifacts/S1-empty.png",
+      "description": "\"Note list\", empty state"
+    },
+    {
+      "path": "artifacts/S1-loading.png",
+      "description": "\"Note list\", loading state"
+    },
+    {
+      "path": "artifacts/S1-error.png",
+      "description": "\"Note list\", error state"
+    }
+  ],
+  "metrics": {
+    "screens": 1,
+    "screens_compared": 1,
+    "gaps": 1,
+    "off_token_colors": 1
+  }
+}
