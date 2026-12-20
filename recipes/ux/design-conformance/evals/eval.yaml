@@ -1,0 +1,63 @@
+# Checks that a run of this recipe produced its evidence.
+#   python -m lab eval ux/design-conformance                 # golden fixture (CI)
+#   python -m lab eval ux/design-conformance --run runs/<id> # a real run
+# The golden files are hand-written to the contract (evals never start a
+# target or a browser, and the images are flat placeholders): a run on a
+# small notes app at localhost:8000 whose DESIGN.md has one screen. The
+# built screen has one gap with its capture, and one colour of the source
+# is not a token.
+description: >-
+  The agent listed the screen and the colour tokens of DESIGN.md, took a
+  screenshot of the screen and of its three states in Chromium through
+  Playwright, put them next to the capture, noted the one visible gap with
+  both images, and reported the one colour outside the tokens as a finding
+  with its file and line.
+fixture: fixtures/golden
+checks:
+  - type: tool_ran
+    name: design
+  - type: tool_ran
+    name: playwright
+  - type: artifact_exists
+    path: artifacts/screens.json
+  # One gap, with both images.
+  - type: artifact_contains
+    path: artifacts/screens.json
+    pattern: '"gaps":\s*\[\s*\{\s*"what":\s*"[^"\\]*(\\.[^"\\]*)*",\s*"design":\s*"artifacts/S1-design\.png",\s*"built":\s*"artifacts/S1-built\.png"\s*\}\s*\]'
+  - type: artifact_contains
+    path: artifacts/screens.json
+    pattern: '"shown":\s*(true|false|null)'
+  - type: artifact_exists
+    path: artifacts/S1-design.png
+  - type: artifact_exists
+    path: artifacts/S1-built.png
+  - type: artifact_contains
+    path: artifacts/design-screens.json
+    pattern: '"capture":\s*"design/screens/note-list\.png"'
+  - type: artifact_contains
+    path: artifacts/tokens.json
+    pattern: '"text\.primary":\s*"#222222"'
+  - type: artifact_contains
+    path: artifacts/colors.json
+    pattern: '"file":\s*"app\.css",\s*"line":\s*4,\s*"color":\s*"#ff0000"'
+  - type: metric
+    name: screens
+    equals: 1
+  - type: metric
+    name: screens_compared
+    equals: 1
+  - type: metric
+    name: gaps
+    equals: 1
+  - type: metric
+    name: off_token_colors
+    equals: 1
+  # One finding: the colour, with its file and line. The gap is not one.
+  - type: min_findings
+    count: 1
+    where: {id: "UX-C1", severity: low, tool: design, rule: "#ff0000", location: "app\\.css:4"}
+  - type: max_findings
+    count: 1
+  - type: summary_matches
+    pattern: 'inform only'
+  - type: no_demotions

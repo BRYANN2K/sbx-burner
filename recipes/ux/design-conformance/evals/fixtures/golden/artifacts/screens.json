@@ -1,0 +1,37 @@
+[
+  {
+    "id": "S1",
+    "name": "Note list",
+    "url": "http://localhost:8000/",
+    "design": "artifacts/S1-design.png",
+    "built": "artifacts/S1-built.png",
+    "states": {
+      "empty": {
+        "expected": "No note yet. Write one.",
+        "screenshot": "artifacts/S1-empty.png",
+        "shown": true,
+        "note": "The list is replaced by the message \"No note yet. Write one.\""
+      },
+      "loading": {
+        "expected": "three grey lines.",
+        "screenshot": "artifacts/S1-loading.png",
+        "shown": true,
+        "note": "Three grey lines stand where the notes will be."
+      },
+      "error": {
+        "expected": "Could not load. Retry.",
+        "screenshot": "artifacts/S1-error.png",
+        "shown": false,
+        "note": "The list stays blank: no message and no way to retry."
+      }
+    },
+    "gaps": [
+      {
+        "what": "The \"New note\" button is filled blue on the capture and outlined red on the built screen, top right.",
+        "design": "artifacts/S1-design.png",
+        "built": "artifacts/S1-built.png"
+      }
+    ],
+    "note": ""
+  }
+]

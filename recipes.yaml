@@ -142,6 +142,13 @@ recipes:
     risk: low
     status: beta
     variants: {linux: beta, macos: planned}
+  - path: recipes/ux/design-conformance
+    name: design-conformance
+    category: ux
+    summary: "Compare each built screen and its states to the capture in DESIGN.md, and report each colour in the source that is not a design token."
+    risk: low
+    status: beta
+    variants: {linux: beta, macos: planned}
   - path: recipes/ux/persona-walkthrough
     name: persona-walkthrough
     category: ux
