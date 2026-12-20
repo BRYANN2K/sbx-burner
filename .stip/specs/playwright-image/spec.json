@@ -1,0 +1,34 @@
+{
+  "id": "playwright-image",
+  "title": "browser recipes build a Playwright image with the package",
+  "type": "fix",
+  "scope": "recipes",
+  "breaking": "",
+  "acceptance": "python3 -m unittest discover -s {dir} -p '*_test.py' -v",
+  "depends_on": [
+    "ux-design"
+  ],
+  "files": [
+    "kits/lab-tools/lab-install.sh",
+    "recipes/qa/**",
+    "recipes/ux/**",
+    "docs/writing-a-recipe.md",
+    "tests/**"
+  ],
+  "docs": [
+    "docs/writing-a-recipe.md"
+  ],
+  "risk": "low",
+  "max_attempts": 6,
+  "max_cost_usd": 10.0,
+  "questions": [],
+  "try": {
+    "command": "python -m lab run qa/scenarios --target-app /tmp/qa-demo-app --app-cmd 'python3 -m http.server 8000' --app-port 8000 --prompt-file /tmp/qa-real/try.json --runs-dir /tmp/qa-real/runs",
+    "scenarios": [
+      "The tools step passes: its log shows playwright 1.49.1 chromium 131 from lab-playwright:1.49.1.",
+      "The run ends with report.md showing Scenarios: 2 passed, 1 failed, 0 blocked for the demo app (the Goodbye scenario fails).",
+      "The failed scenario is a finding with its steps and a screenshot.",
+      "Failure path: in a scratch copy, point lab_playwright_image at a version that does not exist: the tools step fails, the agent never starts."
+    ]
+  }
+}
