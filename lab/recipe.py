@@ -28,6 +28,7 @@ CATEGORIES = (
     "dev",
     "ci",
     "web",
+    "qa",
     "cu",
     "apple",
 )

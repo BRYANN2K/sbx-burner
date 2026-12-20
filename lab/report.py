@@ -27,6 +27,7 @@ def build(run: dict[str, Any], result: GateResult) -> dict[str, Any]:
         "hypotheses": ev.get("hypotheses", []),
         "tools_run": ev.get("tools_run", []),
         "artifacts": ev.get("artifacts", []),
+        "metrics": dict(ev.get("metrics") or {}),
         "gate": {
             "schema_errors": result.schema_errors,
             "demoted": result.demoted,
@@ -93,6 +94,10 @@ def render_markdown(report: dict[str, Any]) -> str:
     counts = report["counts"]
     sev = ", ".join(f"{n} {name}" for name, n in counts["by_severity"].items() if n) or "none"
     out += [f"Findings: {counts['findings']} ({sev}). Hypotheses: {counts['hypotheses']}.", ""]
+    metrics = report.get("metrics") or {}
+    if "scenarios_total" in metrics:
+        passed, failed, blocked = (metrics.get(f"scenarios_{k}", 0) for k in ("passed", "failed", "blocked"))
+        out += [f"Scenarios: {passed} passed, {failed} failed, {blocked} blocked", ""]
 
     out += ["## Findings", ""]
     if not report["findings"]:

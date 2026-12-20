@@ -1,0 +1,89 @@
+{
+  "schema_version": "1",
+  "recipe": "qa/scenarios",
+  "summary": "2 scenarios played in Chromium (Playwright 1.49.1) against http://localhost:8000: 1 passed, 1 failed, 0 blocked. S2 failed: saving with an empty Name is accepted; the app shows \"Saved\" instead of \"Name is required\".",
+  "tools_run": [
+    {
+      "name": "scenarios",
+      "version": "1",
+      "command": "python3 .lab/tools/scenarios.py plan evidence/artifacts/try.json",
+      "exit_code": 0,
+      "output": "artifacts/plan.txt"
+    },
+    {
+      "name": "playwright",
+      "version": "1.49.1",
+      "command": "docker run --rm --network host --ipc=host -e LAB_TARGET_URL=http://localhost:8000 -v $PWD/evidence:/evidence mcr.microsoft.com/playwright/python:v1.49.1-noble python3 /evidence/artifacts/S1.py",
+      "exit_code": 0,
+      "output": "artifacts/S1-browser.json"
+    },
+    {
+      "name": "playwright",
+      "version": "1.49.1",
+      "command": "docker run --rm --network host --ipc=host -e LAB_TARGET_URL=http://localhost:8000 -v $PWD/evidence:/evidence mcr.microsoft.com/playwright/python:v1.49.1-noble python3 /evidence/artifacts/S2.py",
+      "exit_code": 0,
+      "output": "artifacts/S2-browser.json"
+    },
+    {
+      "name": "scenarios",
+      "version": "1",
+      "command": "python3 .lab/tools/scenarios.py summarize evidence/artifacts/scenarios.json",
+      "exit_code": 0
+    }
+  ],
+  "findings": [
+    {
+      "id": "QA-S2",
+      "title": "Scenario S2 failed: an empty Name is saved instead of refused",
+      "severity": "medium",
+      "target": "http://localhost:8000/",
+      "tool": "playwright",
+      "rule": "S2",
+      "description": "Scenario S2: \"Failure path: click Save with an empty Name: the message Name is required shows and nothing is saved.\" Expected the message \"Name is required\" and nothing saved; the app showed \"Saved\" and added an empty note to the list.",
+      "proof": {
+        "poc": "goto /\nleave the field labelled \"Name\" empty\nclick the button \"Save\"\nexpect the text \"Name is required\" to be visible",
+        "artifacts": [
+          "artifacts/S2.png",
+          "artifacts/scenarios.json"
+        ]
+      }
+    }
+  ],
+  "hypotheses": [],
+  "artifacts": [
+    {
+      "path": "artifacts/try.json",
+      "description": "The try block given with --prompt-file"
+    },
+    {
+      "path": "artifacts/plan.txt",
+      "description": "The numbered scenarios, as played"
+    },
+    {
+      "path": "artifacts/scenarios.json",
+      "description": "One verdict per scenario with steps, screenshot, console errors and note"
+    },
+    {
+      "path": "artifacts/S1.png",
+      "description": "Screenshot at the end of S1"
+    },
+    {
+      "path": "artifacts/S2.png",
+      "description": "Screenshot of S2 at the point of failure"
+    },
+    {
+      "path": "artifacts/S1-browser.json",
+      "description": "Console errors and failed requests during S1"
+    },
+    {
+      "path": "artifacts/S2-browser.json",
+      "description": "Console errors and failed requests during S2"
+    }
+  ],
+  "metrics": {
+    "scenarios_total": 2,
+    "scenarios_passed": 1,
+    "scenarios_failed": 1,
+    "scenarios_blocked": 0
+  }
+}

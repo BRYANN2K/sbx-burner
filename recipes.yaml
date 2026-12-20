@@ -128,6 +128,13 @@ recipes:
     risk: low
     status: beta
     variants: {linux: beta, macos: planned}
+  - path: recipes/qa/scenarios
+    name: scenarios
+    category: qa
+    summary: "Play a spec's try scenarios in a real browser against the user's app; one verdict per scenario with steps, a screenshot and browser errors."
+    risk: low
+    status: beta
+    variants: {linux: beta, macos: planned}
   - path: recipes/apple/ios-app-audit
     name: ios-app-audit
     category: apple

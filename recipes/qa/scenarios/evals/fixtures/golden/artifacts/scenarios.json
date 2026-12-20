@@ -1,0 +1,30 @@
+[
+  {
+    "id": "S1",
+    "scenario": "Open /, type Milk in Name and click Save: Saved shows.",
+    "verdict": "pass",
+    "steps": [
+      "goto /",
+      "fill the field labelled \"Name\" with \"Milk\"",
+      "click the button \"Save\"",
+      "expect the text \"Saved\" to be visible"
+    ],
+    "screenshot": "artifacts/S1.png",
+    "console_errors": [],
+    "note": ""
+  },
+  {
+    "id": "S2",
+    "scenario": "Failure path: click Save with an empty Name: the message Name is required shows and nothing is saved.",
+    "verdict": "fail",
+    "steps": [
+      "goto /",
+      "leave the field labelled \"Name\" empty",
+      "click the button \"Save\"",
+      "expect the text \"Name is required\" to be visible"
+    ],
+    "screenshot": "artifacts/S2.png",
+    "console_errors": [],
+    "note": "Expected the message \"Name is required\" and nothing saved; the app showed \"Saved\" and added an empty note to the list."
+  }
+]
