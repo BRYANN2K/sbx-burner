@@ -1,0 +1,34 @@
+{
+  "id": "agent-dev",
+  "title": "dev/agent-dev, a coding agent that returns a patch",
+  "type": "feat",
+  "scope": "recipes",
+  "breaking": "",
+  "acceptance": "python3 -m unittest discover -s {dir} -p '*_test.py' -v",
+  "depends_on": [
+    "ux-design"
+  ],
+  "files": [
+    "recipes/dev/agent-dev/**",
+    "recipes.yaml",
+    "README.md",
+    "tests/**"
+  ],
+  "docs": [
+    "README.md"
+  ],
+  "risk": "low",
+  "max_attempts": 6,
+  "max_cost_usd": 10.0,
+  "questions": [],
+  "try": {
+    "command": "python -m lab run dev/agent-dev --target /tmp/agent-dev-demo --prompt-file /tmp/agent-dev-task.md --dry-run",
+    "scenarios": [
+      "Before: a small git repo in /tmp/agent-dev-demo with a bug, and /tmp/agent-dev-task.md asking to fix it. The dry run prints Plan for dev/agent-dev, the target read-only.",
+      "Change a file and add one in a scratch clone; tools/devpatch.py make <clone> /tmp/c.patch prints the counts; git apply /tmp/c.patch on a clean clone reproduces it.",
+      "python -m lab eval dev/agent-dev passes.",
+      "Failure path: devpatch.py make on a folder that is not a git checkout exits 2 with a message.",
+      "With sbx login done: drop --dry-run; artifacts/changes.patch fixes the bug and tests-after.txt is green."
+    ]
+  }
+}

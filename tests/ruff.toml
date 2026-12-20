@@ -1,6 +1,6 @@
 # Same rules as ../pyproject.toml, with one exception.
 # tests/acceptance/qa-scenarios/, tests/acceptance/qa-a11y/,
-# tests/acceptance/ux-persona/ and tests/acceptance/ux-design/ are locked by Stip (hash-checked) and were
+# tests/acceptance/ux-persona/, tests/acceptance/ux-design/ and tests/acceptance/agent-dev/ are locked by Stip (hash-checked) and were
 # approved with hand-wrapped argument lists that `ruff format` would rewrite.
 # They are still linted; only the format check skips them. Remove this file
 # once the tech lead has formatted those tests.
@@ -9,4 +9,4 @@ extend = "../pyproject.toml"
 src = [".."]
 
 [format]
-exclude = ["acceptance/qa-scenarios/*.py", "acceptance/qa-a11y/*.py", "acceptance/ux-persona/*.py", "acceptance/ux-design/*.py"]
+exclude = ["acceptance/qa-scenarios/*.py", "acceptance/qa-a11y/*.py", "acceptance/ux-persona/*.py", "acceptance/ux-design/*.py", "acceptance/agent-dev/*.py"]

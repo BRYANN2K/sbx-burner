@@ -1,0 +1,44 @@
+{
+  "schema_version": "1",
+  "recipe": "dev/agent-dev",
+  "summary": "Fixed add() in calc.py, which subtracted instead of adding, and added a test for add(-1, 1). tests: 1 failed before, 0 failed after. Patch: 2 files, 4 lines added, 1 removed.",
+  "tools_run": [
+    {
+      "name": "unittest",
+      "version": "3.13",
+      "command": "cd work && python3 -m unittest -q",
+      "exit_code": 1,
+      "output": "artifacts/tests-before.txt"
+    },
+    {
+      "name": "unittest",
+      "version": "3.13",
+      "command": "cd work && python3 -m unittest -q",
+      "exit_code": 0,
+      "output": "artifacts/tests-after.txt"
+    },
+    {
+      "name": "devpatch",
+      "version": "1",
+      "command": "python3 .lab/tools/devpatch.py make work evidence/artifacts/changes.patch",
+      "exit_code": 0,
+      "output": "artifacts/changes.patch"
+    }
+  ],
+  "findings": [],
+  "hypotheses": [],
+  "artifacts": [
+    {"path": "artifacts/tests-before.txt", "description": "The project's tests before the change: 2 run, 1 failed"},
+    {"path": "artifacts/tests-after.txt", "description": "The same tests after the change: 3 run, 0 failed"},
+    {"path": "artifacts/changes.patch", "description": "The change against the target's HEAD, written by devpatch.py make"},
+    {"path": "artifacts/summary.md", "description": "What changed and why, the tests, the dependencies, a commit message"},
+    {"path": "artifacts/reply.json", "description": "The final JSON reply the task asked for"}
+  ],
+  "metrics": {
+    "tests_failed_before": 1,
+    "tests_failed_after": 0,
+    "files_changed": 2,
+    "lines_added": 4,
+    "lines_removed": 1
+  }
+}

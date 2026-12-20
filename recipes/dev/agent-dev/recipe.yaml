@@ -1,0 +1,40 @@
+schema_version: "1"
+name: agent-dev
+category: dev
+# The agent works on a copy inside the sandbox and contacts no target.
+scope: none
+
+variants:
+  linux:
+    status: beta
+    kit: kits/lab-tools
+    # tools/devpatch.py needs git and Python 3. debian:stable-slim ships
+    # neither: tools/install.sh adds what is missing with apt (root, and the
+    # install_allow hosts below) before the agent starts, and fails the run
+    # there when it cannot. The project's own toolchain is not installed.
+    image: debian:stable-slim
+    sbxenv: sbxenv.yaml
+  macos:
+    status: planned
+
+run:
+  timeout_minutes: 60
+  # required: the repository to change, mounted read-only at
+  # /home/agent/target. The agent copies it into the workspace and returns
+  # a patch; it never writes to the mount.
+  target: required
+  # path: a local folder. repo: a git repository cloned on the host with the
+  # user's own git login (history kept, .git/config scrubbed), mounted alike.
+  targets: [path, repo]
+  snapshot: false
+  tools: tools/install.sh
+  shared_skills: [evidence-hygiene]
+  network:
+    # The agent only needs its API host, which the runner adds. No package
+    # download during the task.
+    allow: []
+    # Opened for the tools step only; closed before the agent starts.
+    install_allow:
+      # apt: git and python3. Needed on every run whose image lacks them.
+      - deb.debian.org:80
+      - security.debian.org:80
