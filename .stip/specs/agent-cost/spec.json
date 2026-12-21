@@ -1,0 +1,29 @@
+{
+  "id": "agent-cost",
+  "title": "report what the agent cost in report.json",
+  "type": "feat",
+  "scope": "runner",
+  "breaking": "",
+  "acceptance": "python3 -m unittest discover -s {dir} -p '*_test.py' -v",
+  "depends_on": [],
+  "files": [
+    "lab/**",
+    "docs/recipe-format.md",
+    "tests/**"
+  ],
+  "docs": [
+    "docs/recipe-format.md"
+  ],
+  "risk": "low",
+  "max_attempts": 6,
+  "max_cost_usd": 10.0,
+  "questions": [],
+  "try": {
+    "command": "python3 -m unittest discover -s tests/acceptance/agent-cost -p '*_test.py' -v",
+    "scenarios": [
+      "burner run dev/agent-dev on a small repository: report.md shows Agent cost, and it matches total_cost_usd at the end of logs/agent.log.",
+      "Failure path: stop the run while the agent works: report.json has no cost_usd rather than 0."
+    ]
+  },
+  "max_diff_lines": 400
+}
