@@ -449,10 +449,11 @@ have=""
 if command -v node >/dev/null 2>&1; then
   have="$(node --version 2>/dev/null | sed -e 's/^v//' -e 's/\..*$//' || true)"
 fi
+# A missing node, or a version that cannot be read, is never recent enough.
 case "$have" in
-  "" | *[!0-9]*) have=0 ;;
+  *[!0-9]*) have="" ;;
 esac
-if [ "$have" -ge "$major" ]; then
+if [ -n "$have" ] && [ "$have" -ge "$major" ]; then
   echo "node $(node --version) is there: nothing to download"
   exit 0
 fi
@@ -502,17 +503,25 @@ fi
 echo "node ${tarball%-linux-*} installed in .lab/toolchain"
 """
 
-# pnpm is not shipped with Node.js: corepack, which is, provides it.
+# pnpm is not shipped with Node.js: corepack provides it. Node.js ships corepack
+# up to 24; from 25 on it does not, so npm installs it from the registry first.
 PNPM_SH = """if ! command -v pnpm >/dev/null 2>&1; then
   export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
   mkdir -p "$PWD/.lab/toolchain/bin"
+  if ! command -v corepack >/dev/null 2>&1; then
+    npm install --global --prefix "$PWD/.lab/toolchain" --no-audit --no-fund corepack
+  fi
   corepack enable --install-directory "$PWD/.lab/toolchain/bin" pnpm
 fi
 """
 
 
 def node_major(app_dir: Path) -> int:
-    """The Node.js major the app asks for: the first number in ``engines.node``, 22 without it."""
+    """The Node.js major the app asks for: the first number in ``engines.node``, 22 without it.
+
+    A range that starts at 0 (``>=0.10``) also gives 22: nodejs.org has no
+    ``latest-v0.x``, and any current Node.js meets such a range.
+    """
     try:
         data = json.loads((app_dir / "package.json").read_text(encoding="utf-8", errors="replace"))
     except (OSError, json.JSONDecodeError):
@@ -520,7 +529,7 @@ def node_major(app_dir: Path) -> int:
     engines = data.get("engines") if isinstance(data, dict) else None
     wanted = engines.get("node") if isinstance(engines, dict) else None
     found = re.search(r"\d+", wanted) if isinstance(wanted, str) else None
-    return int(found.group()) if found else DEFAULT_NODE_MAJOR
+    return (int(found.group()) if found else 0) or DEFAULT_NODE_MAJOR
 
 
 def write_app_scripts(work_dir: Path, stack: dict) -> None:

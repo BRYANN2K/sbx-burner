@@ -527,7 +527,7 @@ def test_pnpm_app_installs_corepack_when_node_ships_none(tmp_path):
         'prefix=""; while [ $# -gt 0 ]; do [ "$1" = --prefix ] && prefix="$2"; shift; done\n'
         '[ -n "$prefix" ] || exit 0\n'
         'mkdir -p "$prefix/bin"\n'
-        f"printf '#!/bin/bash\\necho \"corepack $*\" >> %s\\n' {shlex.quote(str(log))} > \"$prefix/bin/corepack\"\n"
+        f'printf \'#!/bin/bash\\necho "corepack $*" >> %s\\n\' {shlex.quote(str(log))} > "$prefix/bin/corepack"\n'
         'chmod +x "$prefix/bin/corepack"\n'
     )
     (bin_dir / "npm").chmod(0o755)
@@ -536,9 +536,7 @@ def test_pnpm_app_installs_corepack_when_node_ships_none(tmp_path):
     script.write_text('set -euo pipefail\nexport PATH="$PWD/.lab/toolchain/bin:$PATH"\n' + pnpm)
     ws = tmp_path / "ws"
     ws.mkdir()
-    done = subprocess.run(
-        ["/bin/bash", str(script)], cwd=ws, env={"PATH": f"{bin_dir}:/usr/bin:/bin"}, capture_output=True, text=True
-    )
+    done = subprocess.run(["/bin/bash", str(script)], cwd=ws, env={"PATH": f"{bin_dir}:/usr/bin:/bin"}, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
     calls = log.read_text().splitlines()
     assert calls[0].startswith("npm install") and "corepack" in calls[0] and ".lab/toolchain" in calls[0]
@@ -555,9 +553,7 @@ def test_node_toolchain_never_takes_a_missing_node_for_one_that_is_recent_enough
     script.write_text(sources.NODE_TOOLCHAIN_SH.replace("__MAJOR__", "0"))
     ws = tmp_path / "ws"
     ws.mkdir()
-    done = subprocess.run(
-        ["/bin/bash", str(script)], cwd=ws, env={"PATH": f"{bin_dir}:/usr/bin:/bin"}, capture_output=True, text=True
-    )
+    done = subprocess.run(["/bin/bash", str(script)], cwd=ws, env={"PATH": f"{bin_dir}:/usr/bin:/bin"}, capture_output=True, text=True)
     assert done.returncode != 0
     assert "nothing to download" not in done.stdout
     assert "node download failed" in done.stderr
