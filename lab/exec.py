@@ -98,6 +98,13 @@ def _resolve_app(app_ref: str, command: str, app_install: str | None, app_env: s
     return app
 
 
+def _with_toolchain(command: str, workspace: str, stack: str | None) -> str:
+    """The command with the workspace's toolchain first on PATH, for a stack that may have downloaded one (npm: Node.js)."""
+    if stack != "npm":
+        return command
+    return f'export PATH={shlex.quote(f"{workspace}/{sources.TOOLCHAIN_BIN}")}:"$PATH"\n{command}'
+
+
 def build_plan(
     app_ref: str,
     command: str,
@@ -146,7 +153,7 @@ def build_plan(
     plan.steps.append(
         Step(
             "exec",
-            sbx.exec_(sandbox, ["sh", "-c", command], workdir=str(plan.workdir)),
+            sbx.exec_(sandbox, ["sh", "-c", _with_toolchain(command, workspace, stack)], workdir=str(plan.workdir)),
             f"run the command in the copy of the app, stopped after {timeout_min} min; the sandbox is removed afterwards",
             timeout=timeout_min * 60,
         )
