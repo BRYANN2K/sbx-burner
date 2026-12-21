@@ -33,6 +33,10 @@ Maintainers may reject or remove any recipe that is offensive without a defensiv
 
 Users are responsible for the legality of their own use.
 
+## What the sandboxed agent can reach
+
+The agent runs without permission prompts, and `sbx` signs its requests to the provider with your login. For claude and codex, burner closes your account to the sandbox: no connector, no host that only the agent's kit asked for, and only the model's own paths on the provider's hosts. For cursor, opencode and devin nothing is closed yet. Read [What the agent can reach](docs/security/agent-network.md) before you run an agent on code you do not trust.
+
 ## Supported versions
 
 The project is pre-release. Only the `main` branch is supported.

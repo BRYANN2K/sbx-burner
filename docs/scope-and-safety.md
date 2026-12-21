@@ -115,6 +115,7 @@ The agent runs with every permission inside the sandbox. It has no approval prom
 
 - microVM isolation from your machine,
 - a network policy built from the scope, with install hosts closed before the agent starts,
+- for claude and codex, an account wall: no connector of your account, no host that only the agent's kit opened, and only the model's own paths on the provider's hosts (see [What the agent can reach](security/agent-network.md)),
 - credentials injected by the `sbx` proxy, never visible in the VM (Devin excepted, see [Credentials](#credentials)),
 - your target mounted read-only (`path`, `repo`) or copied (`app`).
 
@@ -132,6 +133,8 @@ Malware and some detection recipes need no outbound access. They run with the ne
 ## Credentials
 
 Agent credentials stay on the host. The sandbox sees a placeholder. The runner never reads or prints a key. Cloud audit recipes pass credentials only through `sbx secret`.
+
+A placeholder is not enough: `sbx` signs every request to the provider with your login, whoever sends it from the sandbox. [What the agent can reach](security/agent-network.md) lists the paths burner leaves open for claude and codex, and what stays reachable with cursor, opencode and devin.
 
 Devin is the exception. Its credential is passthrough: sbx writes the real Devin token into `~/.local/share/devin/credentials.toml` inside the sandbox, because the CLI sends it inside protobuf bodies the proxy cannot rewrite. The agent, and anything it runs, can read that token and send it to any host the policy allows. Run Devin only against targets you would trust with your Devin account, and revoke the token if a run looks wrong.
 
