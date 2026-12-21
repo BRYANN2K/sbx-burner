@@ -582,6 +582,9 @@ set -euo pipefail
 target="${LAB_TARGET_PATH:?LAB_TARGET_PATH is not set: the folder of the target}"
 work="$PWD/work"
 artifacts="$PWD/evidence/artifacts"
+# Files the target's repository tracks although its .gitignore names them
+# (NUL-separated, listed on the host): a new checkout must hold them too.
+force_add="$PWD/.lab/__FORCE_ADD__"
 say() { echo "project-prepare: $*"; }
 die() {
   echo "project-prepare: $*" >&2
@@ -598,20 +601,27 @@ wgit() {
 mkdir -p "$work" "$artifacts"
 cp -a "$target"/. "$work"/
 
-# 1. A usable checkout: work/ is the top of its own repository.
+# 1. A usable checkout: work/ is the top of its own repository. A .git file
+# (a worktree, a submodule) is never one: its folder, when it is there, belongs
+# to the target's repository, and a commit from work/ would write into it.
 usable=""
-if [ -e "$work/.git" ]; then
+if [ -d "$work/.git" ]; then
   top="$(wgit rev-parse --show-toplevel 2>/dev/null || true)"
   if [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" = "$(cd "$work" && pwd -P)" ]; then usable=1; fi
 fi
 if [ -z "$usable" ]; then
-  # No .git, or a worktree's .git file whose folder is not mounted.
+  # No .git, or a worktree's .git file.
   rm -rf "$work/.git"
   wgit init -q
   say "the target is not a usable git checkout: work/ gets a new one"
 fi
 
-# 2. HEAD is the target as given.
+# 2. HEAD is the target as given. node_modules is excluded first: one copied
+# from the host and not ignored by the target would be committed as if vendored.
+if [ -f "$work/package.json" ]; then
+  mkdir -p "$work/.git/info"
+  echo "/node_modules/" >>"$work/.git/info/exclude"
+fi
 status="$(wgit status --porcelain)"
 if ! wgit rev-parse --verify -q HEAD >/dev/null || [ -n "$status" ]; then
   if [ -n "$usable" ]; then
@@ -619,30 +629,63 @@ if ! wgit rev-parse --verify -q HEAD >/dev/null || [ -n "$status" ]; then
     say "the target has uncommitted work: see evidence/artifacts/status-before.txt"
   fi
   wgit add -A
+  if [ -z "$usable" ] && [ -s "$force_add" ]; then
+    while IFS= read -r -d '' rel; do
+      if [ -e "$work/$rel" ] || [ -L "$work/$rel" ]; then wgit --literal-pathspecs add -f -- "$rel"; fi
+    done <"$force_add"
+  fi
   wgit commit -q --allow-empty -m "baseline: the target as given"
   say "baseline commit made in work/"
 fi
 
+left="$(wgit status --porcelain)"
+if [ -n "$left" ]; then
+  say "a submodule or a nested repository with uncommitted work cannot be part of the baseline: commit or stash it in the target first" >&2
+  die "work/ is not clean after the baseline commit: $left"
+fi
+
 # 3. npm dependencies, never part of the patch.
+# Exit 0 with a dependency, 1 without one, another code when package.json cannot be read.
 has_deps() {
   local keys='["dependencies", "devDependencies", "optionalDependencies"]'
   if command -v node >/dev/null 2>&1; then
-    node -e 'const p = JSON.parse(require("fs").readFileSync("package.json", "utf8"));
-process.exit(JSON.parse(process.argv[1]).some((k) => p[k] && Object.keys(p[k]).length) ? 0 : 1);' "$keys"
+    node -e 'let p;
+try {
+  p = JSON.parse(require("fs").readFileSync("package.json", "utf8").replace(/^\uFEFF/, ""));
+} catch (e) {
+  console.error(String(e));
+  process.exit(2);
+}
+if (!p || typeof p !== "object" || Array.isArray(p)) { console.error("package.json is not an object"); process.exit(2); }
+const full = (v) => v && typeof v === "object" && Object.keys(v).length > 0;
+process.exit(JSON.parse(process.argv[1]).some((k) => full(p[k])) ? 0 : 1);' "$keys"
   elif command -v python3 >/dev/null 2>&1; then
     python3 -c 'import json, sys
-p = json.load(open("package.json", encoding="utf-8"))
+try:
+    p = json.load(open("package.json", encoding="utf-8-sig"))
+    if not isinstance(p, dict):
+        raise ValueError("package.json is not an object")
+except (OSError, ValueError) as exc:
+    print(exc, file=sys.stderr)
+    sys.exit(2)
 sys.exit(0 if any(p.get(k) for k in json.loads(sys.argv[1])) else 1)' "$keys"
   else
     return 0
   fi
 }
 if [ -f "$work/package.json" ]; then
-  mkdir -p "$work/.git/info"
-  echo "/node_modules/" >>"$work/.git/info/exclude"
-  if [ -n "$(wgit ls-files node_modules | head -n 1)" ]; then
+  deps=0
+  (cd "$work" && has_deps) || deps=$?
+  if [ "$deps" -gt 1 ]; then
+    die "package.json cannot be read: its dependencies are unknown"
+  elif [ -n "$(wgit ls-files node_modules | head -n 1)" ]; then
     say "node_modules is part of the repository: nothing is installed"
-  elif (cd "$work" && has_deps); then
+  elif [ "$deps" -eq 1 ]; then
+    say "package.json has no dependency: nothing to install"
+  elif [ ! -f "$work/package-lock.json" ] && { [ -f "$work/pnpm-lock.yaml" ] || [ -f "$work/yarn.lock" ]; }; then
+    # npm install fails on such a project (workspace: dependencies).
+    say "a pnpm or yarn project: its dependencies are not installed (only npm projects are)"
+  else
     # A node_modules copied from the host was built for another machine.
     rm -rf "$work/node_modules"
     if [ -f "$work/package-lock.json" ]; then
@@ -652,8 +695,6 @@ if [ -f "$work/package.json" ]; then
     fi
     say "${install[*]}"
     (cd "$work" && "${install[@]}") || die "the dependency install failed: ${install[*]}"
-  else
-    say "package.json has no dependency: nothing to install"
   fi
 fi
 
@@ -687,6 +728,23 @@ def needs_node(target_dir: Path) -> bool:
     return pkg.is_file() and not pkg.is_symlink()
 
 
+FORCE_ADD_FILE = "project-force-add.lst"
+
+
+def tracked_ignored(target_dir: Path) -> bytes:
+    """The files the target's repository tracks although an ignore rule names them, NUL-separated.
+
+    Read on the host, where a worktree still has its repository: in the sandbox
+    it has not, and a new checkout made with ``git add -A`` would leave them out.
+    """
+    argv = ["git", "-C", str(target_dir), "-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--ignored", "--exclude-standard"]
+    try:
+        proc = subprocess.run(argv, capture_output=True, timeout=120, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return b""
+    return proc.stdout if proc.returncode == 0 else b""
+
+
 def write_project_scripts(target_dir: Path, work_dir: Path) -> dict:
     """Render ``.lab/project-install.sh`` and ``.lab/project-prepare.sh`` for the sandbox.
 
@@ -698,7 +756,10 @@ def write_project_scripts(target_dir: Path, work_dir: Path) -> dict:
     node = needs_node(target_dir)
     if node:
         (lab / "node-toolchain.sh").write_text(NODE_TOOLCHAIN_SH.replace("__MAJOR__", str(node_major(target_dir))), encoding="utf-8")
-    (lab / "project-prepare.sh").write_text(PROJECT_PREPARE_SH, encoding="utf-8")
+    (lab / "project-prepare.sh").write_text(PROJECT_PREPARE_SH.replace("__FORCE_ADD__", FORCE_ADD_FILE), encoding="utf-8")
+    forced = tracked_ignored(target_dir)
+    if forced:
+        (lab / FORCE_ADD_FILE).write_bytes(forced)
     (lab / "project-install.sh").write_text(
         "#!/usr/bin/env bash\n# Rendered by the runner (run.prepare_work): the project's toolchain, then work/.\nset -euo pipefail\n"
         + f'export LAB_TARGET_PATH="${{LAB_TARGET_PATH:-{WORK_TARGET_MOUNT}}}"\n'

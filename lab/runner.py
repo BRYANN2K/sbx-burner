@@ -650,16 +650,21 @@ def build_plan(
         app_hosts = sources.all_ecosystem_hosts()
     acp_hosts = list(agent.acp_install_hosts) if acp and agent.acp_install else []
     # run.prepare_work: Node.js and the npm dependencies of a target with a
-    # package.json. A repo target is only known after the host clone, so the
-    # npm hosts are opened for it whatever it holds.
+    # package.json. A repo target is only known after the host clone: its npm
+    # hosts are opened by a guarded step (repo_work_hosts, below).
     prepare_work = recipe.run.get("prepare_work") is True and kind in ("path", "repo")
     work_hosts: list[str] = []
-    if prepare_work and (kind == "repo" or (target_path is not None and sources.needs_node(target_path))):
+    if prepare_work and kind == "path" and target_path is not None and sources.needs_node(target_path):
         work_hosts = sources.ecosystem_hosts("npm")
     install_only = [
         h
         for h in dict.fromkeys(recipe.install_allow + app_hosts + work_hosts + acp_hosts)
         if h not in policy["allow"] and not any(scope_mod._matches(d, h) for d in policy["deny"])
+    ]
+    repo_work_hosts = [
+        h
+        for h in (sources.ecosystem_hosts("npm") if prepare_work and kind == "repo" else [])
+        if h not in policy["allow"] and h not in install_only and not any(scope_mod._matches(d, h) for d in policy["deny"])
     ]
 
     target_info: dict[str, Any] = {}
@@ -725,6 +730,8 @@ def build_plan(
     )
     workspace = str(plan.workspace)
     linux = recipe.linux
+    # project-scripts renders node-toolchain.sh on the host only for a target with a package.json.
+    work_guard = f"[ -f {shlex.quote(str(plan.workspace / '.lab' / 'node-toolchain.sh'))} ]"
 
     # --- host steps: resolve sources with the user's credentials ----------
     # Anything that needs the user's git/docker login runs here on the host,
@@ -859,6 +866,15 @@ def build_plan(
     if install_only:
         plan.setup.append(
             Step("policy-allow-install", sbx.policy_allow(sandbox, install_only), "open the install-only hosts for the tools step")
+        )
+    if repo_work_hosts:
+        plan.setup.append(
+            Step(
+                "policy-allow-project",
+                ["bash", "-c", f"{work_guard} || exit 0; {shlex.join(sbx.policy_allow(sandbox, repo_work_hosts))}"],
+                "open the npm hosts for the project-install step, only when the clone has a package.json",
+                host=True,
+            )
         )
     if policy["allow"]:
         plan.setup.append(
@@ -1078,6 +1094,23 @@ def build_plan(
         plan.setup.append(Step(f"policy-close:{host}", sbx.policy_rm(sandbox, host), "close an install-only host before the agent starts"))
     if install_only:
         plan.notes.append("Install-only hosts are closed before the agent starts: " + ", ".join(install_only))
+    if repo_work_hosts:
+        plan.setup.append(
+            Step(
+                "policy-close-project",
+                [
+                    "bash",
+                    "-c",
+                    f"{work_guard} || exit 0; " + " && ".join(shlex.join(sbx.policy_rm(sandbox, h)) for h in repo_work_hosts),
+                ],
+                "close the npm hosts again before the agent starts",
+                host=True,
+            )
+        )
+        plan.notes.append(
+            "For a clone with a package.json at its root, these hosts are open for the project-install step only: "
+            + ", ".join(repo_work_hosts)
+        )
     plan.setup.extend(late_steps)
     snapshot_tag = f"lab-{recipe.name}:{_stamp(now)}"
     if recipe.run.get("snapshot"):
@@ -1376,7 +1409,8 @@ def _target_section(plan: Plan) -> list[str]:
         )
         lines.append(
             "- For a target with a `package.json`, Node.js (`node`, `npm`, `npx`) and the npm dependencies "
-            "(`work/node_modules`, never in the patch) are installed; the package hosts are closed again."
+            "(`work/node_modules`, never in the patch) are installed; the package hosts are closed again. "
+            "The dependencies of a pnpm or yarn project are not installed."
         )
     lines.append(f"- Environment: `{', '.join(env)}`")
     return lines

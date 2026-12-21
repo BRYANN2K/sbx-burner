@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -106,14 +107,49 @@ def test_a_target_without_package_json_opens_no_npm_host(make_recipe, repo, tmp_
     assert not any(host in " ".join(s.argv) for s in plan.all_steps() for host in NPM_HOSTS)
 
 
-def test_a_repo_target_opens_the_npm_hosts_and_renders_from_the_clone(make_recipe, repo, tmp_path):
+def test_a_repo_target_opens_the_npm_hosts_only_for_a_clone_with_package_json(make_recipe, repo, tmp_path):
     recipe = make_recipe(**{"recipe.yaml": ("  targets: [path]\n", "  targets: [path, repo]\n  prepare_work: true\n")})
     plan = _plan(recipe, repo, tmp_path, target_repo="owner/project")
     names = _names(plan)
     assert names.index("target-clone") < names.index("project-scripts") < names.index("create")
     assert _argv(plan, "project-scripts")[-2:] == [str(plan.run_dir / "target-repo"), str(plan.workspace)]
-    assert _argv(plan, "policy-allow-install")[-1].split(",")[-2:] == NPM_HOSTS
-    assert names.index("project-install") < names.index("policy-close:nodejs.org:443") < names.index("agent")
+    # The content of the clone is not known when the plan is built: no step opens the hosts without a guard.
+    unguarded = [s.name for s in plan.all_steps() if any(h in " ".join(s.argv) for h in NPM_HOSTS) and "policy-" not in s.name]
+    assert unguarded == []
+    assert not any(n.startswith("policy-close:") and n.split(":", 1)[1] in NPM_HOSTS for n in names)
+    assert (
+        names.index("create")
+        < names.index("policy-allow-project")
+        < names.index("project-install")
+        < names.index("policy-close-project")
+        < names.index("agent")
+    )
+    for name in ("policy-allow-project", "policy-close-project"):
+        step = next(s for s in plan.all_steps() if s.name == name)
+        assert step.host and step.argv[:2] == ["bash", "-c"]
+        assert all(host in step.argv[2] for host in NPM_HOSTS)
+
+
+@pytest.mark.parametrize("files,opened", [({"package.json": "{}"}, True), ({"calc.py": "x = 1\n"}, False)])
+def test_the_guard_of_a_repo_target_reads_the_rendered_scripts(make_recipe, repo, tmp_path, files, opened):
+    recipe = make_recipe(**{"recipe.yaml": ("  targets: [path]\n", "  targets: [path, repo]\n  prepare_work: true\n")})
+    plan = _plan(recipe, repo, tmp_path, target_repo="owner/project")
+    sources.write_project_scripts(_target(tmp_path, files), Path(plan.workspace))
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    log = tmp_path / "sbx.log"
+    (fake_bin / "sbx").write_text(f'#!/usr/bin/env bash\necho "$*" >>{log}\n')
+    (fake_bin / "sbx").chmod(0o755)
+    env = {**os.environ, "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}"}
+    for name in ("policy-allow-project", "policy-close-project"):
+        proc = subprocess.run(_argv(plan, name), env=env, capture_output=True, text=True, timeout=60)
+        assert proc.returncode == 0, proc.stderr
+    calls = log.read_text().splitlines() if log.exists() else []
+    if opened:
+        assert [c.split()[:2] for c in calls] == [["policy", "allow"], ["policy", "rm"], ["policy", "rm"]]
+        assert all(any(host in c for c in calls[:1]) and any(host in c for c in calls[1:]) for host in NPM_HOSTS)
+    else:
+        assert calls == []
 
 
 # --- lint -------------------------------------------------------------------
@@ -258,3 +294,126 @@ def test_prepare_refuses_without_the_target_or_over_an_existing_work(tmp_path):
         ["bash", ".lab/project-prepare.sh"], cwd=ws, capture_output=True, text=True, env={**os.environ, "LAB_TARGET_PATH": str(target)}
     )
     assert proc.returncode != 0 and "already there" in proc.stderr
+
+
+# --- the reviewer's findings ---------------------------------------------------
+
+
+@pytest.mark.parametrize("init", [True, False])
+def test_a_host_node_modules_the_target_does_not_ignore_is_not_the_baseline(tmp_path, init):
+    pkg = json.dumps({"name": "t", "dependencies": {"x": "1.0.0"}})
+    target = _target(tmp_path, {"package.json": pkg}, init=init)
+    (target / "node_modules" / "host-build").mkdir(parents=True)
+    (target / "node_modules" / "host-build" / "index.js").write_text("host\n")
+    proc, ws, npm_log = _prepare(tmp_path, target)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    work = ws / "work"
+    assert npm_log.read_text().split()[:2] == ["install", "--no-package-lock"]
+    assert not (work / "node_modules" / "host-build").exists()
+    assert git(work, "ls-files", "node_modules") == ""
+    assert git(work, "status", "--porcelain") == ""
+    if init:
+        assert not (ws / "evidence/artifacts/status-before.txt").exists(), "node_modules is not uncommitted work"
+
+
+def test_a_worktree_keeps_the_files_tracked_despite_gitignore(tmp_path):
+    target = _target(tmp_path, {"calc.py": "x = 1\n", ".gitignore": "dist/\n"})
+    (target / "dist").mkdir()
+    (target / "dist" / "kept.js").write_text("kept\n")
+    (target / "dist" / "gone.js").write_text("gone\n")
+    (target / "dist" / "junk.js").write_text("junk\n")
+    git(target, "add", "-f", "dist/kept.js", "dist/gone.js")
+    git(target, "commit", "-q", "-m", "two")
+    (target / "dist" / "gone.js").unlink()
+    ws = tmp_path / "ws"
+    # Rendered on the host, where the repository is there; in the sandbox it is not.
+    sources.write_project_scripts(target, ws)
+    assert (ws / ".lab" / sources.FORCE_ADD_FILE).read_bytes().split(b"\0")[:2] == [b"dist/gone.js", b"dist/kept.js"]
+    shutil.rmtree(target / ".git")
+    (target / ".git").write_text("gitdir: /nonexistent/x\n")
+    (ws / "evidence").mkdir()
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    proc = subprocess.run(
+        ["bash", ".lab/project-prepare.sh"],
+        cwd=ws,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={**env, "HOME": str(ws), "LAB_TARGET_PATH": str(target)},
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    work = ws / "work"
+    assert git(work, "ls-files").split() == [".gitignore", "calc.py", "dist/kept.js"]
+    assert git(work, "rev-list", "--count", "HEAD") == "1"
+    assert git(work, "status", "--porcelain") == ""
+    (work / "dist" / "kept.js").write_text("edited\n")
+    assert git(work, "status", "--porcelain") == "M dist/kept.js"
+
+
+def test_a_worktree_with_its_folder_there_is_not_used_as_the_checkout(tmp_path):
+    main = _target(tmp_path, {"calc.py": "x = 1\n"})
+    tree = tmp_path / "tree"
+    git(main, "worktree", "add", "-q", "-b", "side", str(tree))
+    head = git(main, "rev-parse", "side")
+    (tree / "new.py").write_text("y = 2\n")
+    proc, ws, _ = _prepare(tmp_path, tree)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (ws / "work" / ".git").is_dir()
+    assert git(ws / "work", "rev-list", "--count", "HEAD") == "1"
+    assert git(main, "rev-parse", "side") == head, "the target's repository got a commit"
+    assert git(tree, "status", "--porcelain") == "?? new.py"
+
+
+@pytest.mark.parametrize("text", ["{not json", "[]", '"x"'])
+def test_a_package_json_that_cannot_be_read_fails_the_step(tmp_path, text):
+    target = _target(tmp_path, {"package.json": text})
+    proc, _, npm_log = _prepare(tmp_path, target)
+    assert proc.returncode != 0
+    assert "package.json cannot be read" in proc.stderr
+    assert not npm_log.exists()
+
+
+def test_a_package_json_with_a_bom_has_its_dependencies_installed(tmp_path):
+    target = _target(tmp_path, {"package.json": "\ufeff" + json.dumps({"name": "t", "devDependencies": {"x": "1.0.0"}})})
+    proc, ws, npm_log = _prepare(tmp_path, target)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert npm_log.read_text().split()[:2] == ["install", "--no-package-lock"]
+    assert (ws / "work/node_modules/x").is_dir()
+
+
+@pytest.mark.parametrize("lock", ["pnpm-lock.yaml", "yarn.lock"])
+def test_the_dependencies_of_a_pnpm_or_yarn_project_are_not_installed(tmp_path, lock):
+    pkg = json.dumps({"name": "t", "dependencies": {"x": "workspace:*"}})
+    target = _target(tmp_path, {"package.json": pkg, lock: "\n"})
+    proc, ws, npm_log = _prepare(tmp_path, target)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert not npm_log.exists()
+    assert "pnpm or yarn project" in proc.stdout
+    assert git(ws / "work", "status", "--porcelain") == ""
+
+
+def test_a_lock_of_npm_wins_over_a_yarn_lock(tmp_path):
+    pkg = json.dumps({"name": "t", "dependencies": {"x": "1.0.0"}})
+    target = _target(tmp_path, {"package.json": pkg, "yarn.lock": "\n", "package-lock.json": "{}"})
+    proc, _, npm_log = _prepare(tmp_path, target)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert npm_log.read_text().split()[0] == "ci"
+
+
+def test_a_dirty_submodule_stops_before_the_install_with_its_own_message(tmp_path):
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    (sub / "lib.py").write_text("a = 1\n")
+    git(sub, "init", "-q")
+    git(sub, "add", "-A")
+    git(sub, "commit", "-q", "-m", "sub")
+    pkg = json.dumps({"name": "t", "dependencies": {"x": "1.0.0"}})
+    target = _target(tmp_path, {"package.json": pkg})
+    git(target, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sub), "vendor")
+    git(target, "commit", "-q", "-m", "two")
+    (target / "vendor" / "lib.py").write_text("a = 2\n")
+    proc, _, npm_log = _prepare(tmp_path, target)
+    assert proc.returncode != 0
+    assert "after the baseline commit" in proc.stderr and "submodule" in proc.stderr
+    assert "after the install" not in proc.stderr
+    assert not npm_log.exists()
