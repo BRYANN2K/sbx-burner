@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -471,6 +472,8 @@ def _node_app(tmp_path, pkg: dict, **files) -> Path:
 def test_node_major_reads_the_first_number_of_engines_node(tmp_path):
     cases = [({"engines": {"node": ">=22"}}, 22), ({"engines": {"node": "^20.11"}}, 20), ({"engines": {"node": "18.x || 20"}}, 18)]
     cases += [({}, 22), ({"engines": {"node": "*"}}, 22), ({"engines": "22"}, 22), ({"engines": {"node": 20}}, 22)]
+    # nodejs.org has no latest-v0.x: a range that starts at 0.x is met by the default major.
+    cases += [({"engines": {"node": ">= 0.10.0"}}, 22), ({"engines": {"node": ">=0.8"}}, 22), ({"engines": {"node": "0"}}, 22)]
     for i, (pkg, major) in enumerate(cases):
         d = tmp_path / f"a{i}"
         d.mkdir()
@@ -506,6 +509,58 @@ def test_pnpm_app_gets_pnpm_from_corepack_before_the_install(tmp_path):
     work = _node_app(tmp_path, {"name": "t"}, **{"pnpm-lock.yaml": ""})
     install = (work / ".lab" / "app-install.sh").read_text()
     assert install.index("node-toolchain.sh") < install.index("corepack enable") < install.index("pnpm install")
+
+
+def test_pnpm_app_installs_corepack_when_node_ships_none(tmp_path):
+    # Node.js 25 and later ship no corepack: it then comes from the npm registry.
+    work = _node_app(tmp_path, {"name": "t", "engines": {"node": ">=25"}}, **{"pnpm-lock.yaml": ""})
+    install = (work / ".lab" / "app-install.sh").read_text()
+    assert "command -v corepack" in install
+    assert install.index("command -v corepack") < install.index("npm install") < install.index("corepack enable")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "calls.log"
+    # A fake npm that "installs" a fake corepack into the --prefix it is given.
+    (bin_dir / "npm").write_text(
+        "#!/bin/bash\n"
+        f'echo "npm $*" >> {shlex.quote(str(log))}\n'
+        'prefix=""; while [ $# -gt 0 ]; do [ "$1" = --prefix ] && prefix="$2"; shift; done\n'
+        '[ -n "$prefix" ] || exit 0\n'
+        'mkdir -p "$prefix/bin"\n'
+        f"printf '#!/bin/bash\\necho \"corepack $*\" >> %s\\n' {shlex.quote(str(log))} > \"$prefix/bin/corepack\"\n"
+        'chmod +x "$prefix/bin/corepack"\n'
+    )
+    (bin_dir / "npm").chmod(0o755)
+    pnpm = install[install.index("if ! command -v pnpm") : install.index("cd app")]
+    script = tmp_path / "pnpm.sh"
+    script.write_text('set -euo pipefail\nexport PATH="$PWD/.lab/toolchain/bin:$PATH"\n' + pnpm)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    done = subprocess.run(
+        ["/bin/bash", str(script)], cwd=ws, env={"PATH": f"{bin_dir}:/usr/bin:/bin"}, capture_output=True, text=True
+    )
+    assert done.returncode == 0, done.stderr
+    calls = log.read_text().splitlines()
+    assert calls[0].startswith("npm install") and "corepack" in calls[0] and ".lab/toolchain" in calls[0]
+    assert calls[1].startswith("corepack enable") and calls[1].endswith("pnpm")
+
+
+def test_node_toolchain_never_takes_a_missing_node_for_one_that_is_recent_enough(tmp_path):
+    # With major 0, a missing node counted as version 0 used to pass for "nothing to download".
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "curl").write_text("#!/bin/bash\nexit 22\n")
+    (bin_dir / "curl").chmod(0o755)
+    script = tmp_path / "node-toolchain.sh"
+    script.write_text(sources.NODE_TOOLCHAIN_SH.replace("__MAJOR__", "0"))
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    done = subprocess.run(
+        ["/bin/bash", str(script)], cwd=ws, env={"PATH": f"{bin_dir}:/usr/bin:/bin"}, capture_output=True, text=True
+    )
+    assert done.returncode != 0
+    assert "nothing to download" not in done.stdout
+    assert "node download failed" in done.stderr
 
 
 def test_other_stacks_get_no_node_toolchain(tmp_path):
