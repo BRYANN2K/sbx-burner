@@ -14,6 +14,7 @@ Claude Code ``-p --output-format stream-json --verbose``; Codex
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 
@@ -91,6 +92,33 @@ def from_codex_json(line: str) -> tuple[list[tuple[str, dict[str, Any]]], int]:
     return [], 1
 
 
+def claude_cost(line: str) -> tuple[bool, float | None]:
+    """The session's cost from a Claude Code ``result`` line.
+
+    Returns ``(is_result, cost)``: ``is_result`` says the line is a ``result``
+    line; ``cost`` is its ``total_cost_usd`` in US dollars, or None when that
+    is not a finite number of 0 or more. Unknown is never 0."""
+    line = line.strip()
+    if not line.startswith("{"):
+        return False, None
+    try:
+        obj = json.loads(line)
+    except (json.JSONDecodeError, RecursionError):
+        return False, None
+    if not isinstance(obj, dict) or obj.get("type") != "result":
+        return False, None
+    cost = obj.get("total_cost_usd")
+    if isinstance(cost, bool) or not isinstance(cost, (int, float)):
+        return True, None
+    try:
+        cost = float(cost)
+    except OverflowError:
+        return True, None
+    if not math.isfinite(cost) or cost < 0:
+        return True, None
+    return True, cost
+
+
 _NORMALIZERS = {
     "claude": from_claude_stream_json,
     "codex": from_codex_json,
@@ -100,3 +128,11 @@ _NORMALIZERS = {
 def for_agent(name: str):
     """The normalizer matching the agent's stream flags."""
     return _NORMALIZERS.get(name, lambda line: ([], 1))
+
+
+def cost_reader(name: str):
+    """The reader of the agent's cost, per stream line. Only Claude Code's
+    stream states one; any other agent's cost is unknown."""
+    if name == "claude":
+        return claude_cost
+    return lambda line: (False, None)

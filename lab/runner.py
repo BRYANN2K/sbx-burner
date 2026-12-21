@@ -1969,6 +1969,9 @@ def execute_plan(
     started = _dt.datetime.now().astimezone().isoformat(timespec="seconds")
     transcript: list[dict[str, Any]] = []
     status, code, created = "completed", EXIT_OK, False
+    # What the agent cost, read by the runner from the agent's own stream
+    # (never from the evidence). None while unknown.
+    agent_cost: list[float | None] = [None]
 
     def run_step(step: Step, exec_fn: Exec | None = None) -> bool:
         emit("step", name=step.name, status="start")
@@ -2058,6 +2061,7 @@ def execute_plan(
             normalize = agent_stream.for_agent(plan.agent.name)
             streamer = stream_exec or (_default_stream_exec if execute is _default_exec else _replay_stream_exec(execute))
             skipped = [0]
+            read_cost = agent_stream.cost_reader(plan.agent.name)
 
             def _agent_exec(
                 argv: list[str],
@@ -2065,8 +2069,13 @@ def execute_plan(
                 _normalize: Callable[[str], Any] = normalize,
                 _skipped: list[int] = skipped,
                 _streamer: StreamExec = streamer,
+                _read_cost: Callable[[str], Any] = read_cost,
             ) -> subprocess.CompletedProcess[str]:
                 def on_line(line: str) -> None:
+                    is_result, cost = _read_cost(line)
+                    if is_result:
+                        # The last result line counts, also when it has no usable cost.
+                        agent_cost[0] = cost
                     normalized, n = _normalize(line)
                     _skipped[0] += n
                     for event_type, fields in normalized:
@@ -2233,7 +2242,7 @@ def execute_plan(
         if isinstance(result.evidence, dict):
             current = str(result.evidence.get("summary") or "")
             result.evidence["summary"] = (current + f" {n} forged answer file(s) were detected and ignored.").strip()
-    summary = report.write(run_dir, run_meta, result)
+    summary = report.write(run_dir, run_meta, result, agent_cost[0])
     emit("step", name="report", status="ok")
     emit("done", exit_code=code, status=status, report=str(run_dir / "report.md"))
     writer.close()

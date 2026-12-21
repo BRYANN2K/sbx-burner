@@ -11,9 +11,16 @@ from .evidence import GateResult
 _SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
 
-def build(run: dict[str, Any], result: GateResult) -> dict[str, Any]:
-    """Assemble the machine-readable report."""
+def build(run: dict[str, Any], result: GateResult, cost_usd: float | None = None) -> dict[str, Any]:
+    """Assemble the machine-readable report.
+
+    ``cost_usd`` is what the runner read from the agent's stream. It is the
+    only source of ``metrics.cost_usd``: the evidence's own claim is dropped."""
     ev = result.evidence
+    metrics = dict(ev.get("metrics") or {})
+    metrics.pop("cost_usd", None)
+    if cost_usd is not None:
+        metrics["cost_usd"] = cost_usd
     findings = sorted(ev.get("findings", []), key=lambda f: (_SEVERITY_ORDER.get(f["severity"], 9), f["id"]))
     counts = {sev: 0 for sev in _SEVERITY_ORDER}
     for finding in findings:
@@ -27,7 +34,7 @@ def build(run: dict[str, Any], result: GateResult) -> dict[str, Any]:
         "hypotheses": ev.get("hypotheses", []),
         "tools_run": ev.get("tools_run", []),
         "artifacts": ev.get("artifacts", []),
-        "metrics": dict(ev.get("metrics") or {}),
+        "metrics": metrics,
         "gate": {
             "schema_errors": result.schema_errors,
             "demoted": result.demoted,
@@ -85,6 +92,11 @@ def render_markdown(report: dict[str, Any]) -> str:
         _target_line(run.get("target")),
         f"- Started: {run.get('started', 'n/a')}",
         f"- Status: {run.get('status', 'n/a')}",
+    ]
+    cost = (report.get("metrics") or {}).get("cost_usd")
+    if cost is not None:
+        out.append(f"- Agent cost: ${cost:.2f}")
+    out += [
         "",
         "## Summary",
         "",
@@ -168,8 +180,8 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(out)
 
 
-def write(run_dir: Path, run: dict[str, Any], result: GateResult) -> dict[str, Any]:
-    report = build(run, result)
+def write(run_dir: Path, run: dict[str, Any], result: GateResult, cost_usd: float | None = None) -> dict[str, Any]:
+    report = build(run, result, cost_usd)
     (run_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     (run_dir / "report.md").write_text(render_markdown(report), encoding="utf-8")
     return report

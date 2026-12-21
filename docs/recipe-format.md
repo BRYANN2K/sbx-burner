@@ -202,7 +202,23 @@ The path digest is computed on the host before the mount. It reads every file on
 
 ### Metrics in the report
 
-`report.json` holds a top-level `metrics` object, copied from the `metrics` of the evidence. It is `{}` when the evidence has none. A recipe names its own metrics in its `AGENTS.md`, and an eval can assert them with a `metric` check.
+`report.json` holds a top-level `metrics` object, copied from the `metrics` of the evidence. It is `{}` when the evidence has none and the agent's cost is not known. A recipe names its own metrics in its `AGENTS.md`, and an eval can assert them with a `metric` check.
+
+One metric does not come from the evidence. `cost_usd` is what the agent step cost, in US dollars, and only the runner sets it. Claude Code ends its stream with a `result` line. The runner reads the `total_cost_usd` of the last one and writes that number to `metrics.cost_usd`:
+
+```json
+"metrics": {"files_changed": 2, "cost_usd": 0.9236052}
+```
+
+- A `cost_usd` in the `metrics` of the evidence is dropped, whether or not the runner knows the cost. An agent cannot state its own cost.
+- `cost_usd` is absent when the cost is not known. It is never `0` for unknown. This is the case for Codex, for an ACP or interactive session, for a stream that ended before its `result` line, and for a `total_cost_usd` that is not a finite number of 0 or more.
+- The cost is reported whenever the agent started, also when the run fails or the gate refuses the evidence.
+
+When the cost is known, `report.md` shows it with two decimals, on one line after the status:
+
+```
+- Agent cost: $0.92
+```
 
 When `metrics` holds `scenarios_total`, `report.md` shows one line under the summary:
 
