@@ -1,0 +1,32 @@
+{
+  "id": "exec",
+  "title": "run one command in a disposable sandbox, with no agent",
+  "type": "feat",
+  "scope": "runner",
+  "breaking": "",
+  "acceptance": "python3 -m unittest discover -s {dir} -p '*_test.py' -v",
+  "depends_on": [],
+  "files": [
+    "lab/**",
+    "cmd/burner/**",
+    "internal/**",
+    "docs/exec.md",
+    "README.md",
+    "tests/**"
+  ],
+  "docs": [
+    "docs/exec.md",
+    "README.md"
+  ],
+  "risk": "medium",
+  "max_attempts": 6,
+  "max_cost_usd": 10.0,
+  "questions": [],
+  "try": {
+    "command": "python3 -m unittest discover -s tests/acceptance/exec -p '*_test.py' -v",
+    "scenarios": [
+      "With sbx logged in: burner exec <a node app> --cmd 'node --test' --json prints exec.json with the tests' exit code, and sbx ls shows no sandbox left.",
+      "Failure path: burner exec <app> without --cmd is refused at once, with the reason, and creates no sandbox."
+    ]
+  }
+}
