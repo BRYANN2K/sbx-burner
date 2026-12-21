@@ -567,6 +567,148 @@ def write_app_scripts(work_dir: Path, stack: dict) -> None:
     )
 
 
+# --- a prepared copy of the target (run.prepare_work) ------------------------
+
+# Where the target is mounted in the sandbox (runner.TARGET_MOUNT).
+WORK_TARGET_MOUNT = "/home/agent/target"
+
+# Needs bash, git and cp; npm only for a package.json with dependencies. Runs
+# from the workspace root, in the sandbox, and reads the target in LAB_TARGET_PATH.
+PROJECT_PREPARE_SH = r"""#!/usr/bin/env bash
+# Rendered by the runner (run.prepare_work): makes work/ a clean git checkout
+# of the target as given, with its npm dependencies installed.
+# Runs from the workspace root; the target's folder is in LAB_TARGET_PATH.
+set -euo pipefail
+target="${LAB_TARGET_PATH:?LAB_TARGET_PATH is not set: the folder of the target}"
+work="$PWD/work"
+artifacts="$PWD/evidence/artifacts"
+say() { echo "project-prepare: $*"; }
+die() {
+  echo "project-prepare: $*" >&2
+  exit 1
+}
+# The copy's own identity and no hook of the target: only the baseline commit uses it.
+wgit() {
+  git -C "$work" -c user.name=agent-dev -c user.email=agent-dev@example.invalid \
+    -c commit.gpgsign=false -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"
+}
+
+[ -d "$target" ] || die "$target is not a folder"
+[ ! -e "$work" ] || die "work/ is already there"
+mkdir -p "$work" "$artifacts"
+cp -a "$target"/. "$work"/
+
+# 1. A usable checkout: work/ is the top of its own repository.
+usable=""
+if [ -e "$work/.git" ]; then
+  top="$(wgit rev-parse --show-toplevel 2>/dev/null || true)"
+  if [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" = "$(cd "$work" && pwd -P)" ]; then usable=1; fi
+fi
+if [ -z "$usable" ]; then
+  # No .git, or a worktree's .git file whose folder is not mounted.
+  rm -rf "$work/.git"
+  wgit init -q
+  say "the target is not a usable git checkout: work/ gets a new one"
+fi
+
+# 2. HEAD is the target as given.
+status="$(wgit status --porcelain)"
+if ! wgit rev-parse --verify -q HEAD >/dev/null || [ -n "$status" ]; then
+  if [ -n "$usable" ]; then
+    printf '%s\n' "$status" >"$artifacts/status-before.txt"
+    say "the target has uncommitted work: see evidence/artifacts/status-before.txt"
+  fi
+  wgit add -A
+  wgit commit -q --allow-empty -m "baseline: the target as given"
+  say "baseline commit made in work/"
+fi
+
+# 3. npm dependencies, never part of the patch.
+has_deps() {
+  local keys='["dependencies", "devDependencies", "optionalDependencies"]'
+  if command -v node >/dev/null 2>&1; then
+    node -e 'const p = JSON.parse(require("fs").readFileSync("package.json", "utf8"));
+process.exit(JSON.parse(process.argv[1]).some((k) => p[k] && Object.keys(p[k]).length) ? 0 : 1);' "$keys"
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import json, sys
+p = json.load(open("package.json", encoding="utf-8"))
+sys.exit(0 if any(p.get(k) for k in json.loads(sys.argv[1])) else 1)' "$keys"
+  else
+    return 0
+  fi
+}
+if [ -f "$work/package.json" ]; then
+  mkdir -p "$work/.git/info"
+  echo "/node_modules/" >>"$work/.git/info/exclude"
+  if [ -n "$(wgit ls-files node_modules | head -n 1)" ]; then
+    say "node_modules is part of the repository: nothing is installed"
+  elif (cd "$work" && has_deps); then
+    # A node_modules copied from the host was built for another machine.
+    rm -rf "$work/node_modules"
+    if [ -f "$work/package-lock.json" ]; then
+      install=(npm ci --no-audit --no-fund)
+    else
+      install=(npm install --no-package-lock --no-audit --no-fund)
+    fi
+    say "${install[*]}"
+    (cd "$work" && "${install[@]}") || die "the dependency install failed: ${install[*]}"
+  else
+    say "package.json has no dependency: nothing to install"
+  fi
+fi
+
+# 4. A clean status. A file the install wrote is never part of the patch.
+wgit status --porcelain | while IFS= read -r line; do
+  case "$line" in
+    '?? '*) printf '/%s\n' "${line#?? }" >>"$work/.git/info/exclude" ;;
+  esac
+done
+left="$(wgit status --porcelain)"
+[ -z "$left" ] || die "work/ is not clean after the install: $left"
+say "work/ is ready: $(wgit rev-list --count HEAD) commit(s), HEAD $(wgit rev-parse --short HEAD)"
+"""
+
+# The links make node, npm and npx resolve in every shell of the agent, login
+# shells included: .lab/toolchain/bin is on no PATH but the install scripts'.
+PROJECT_NODE_SH = """bash .lab/node-toolchain.sh
+if [ -x "$PWD/__BIN__/node" ]; then
+  as_root() { if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi; }
+  as_root mkdir -p /usr/local/bin
+  for name in node npm npx; do
+    as_root ln -sf "$PWD/__BIN__/$name" "/usr/local/bin/$name"
+  done
+fi
+"""
+
+
+def needs_node(target_dir: Path) -> bool:
+    """True for a target with a package.json at its root."""
+    pkg = target_dir / "package.json"
+    return pkg.is_file() and not pkg.is_symlink()
+
+
+def write_project_scripts(target_dir: Path, work_dir: Path) -> dict:
+    """Render ``.lab/project-install.sh`` and ``.lab/project-prepare.sh`` for the sandbox.
+
+    A target with a package.json at its root also gets ``.lab/node-toolchain.sh``
+    (the script of ``exec``), run first, with node, npm and npx linked into /usr/local/bin.
+    """
+    lab = work_dir / ".lab"
+    lab.mkdir(parents=True, exist_ok=True)
+    node = needs_node(target_dir)
+    if node:
+        (lab / "node-toolchain.sh").write_text(NODE_TOOLCHAIN_SH.replace("__MAJOR__", str(node_major(target_dir))), encoding="utf-8")
+    (lab / "project-prepare.sh").write_text(PROJECT_PREPARE_SH, encoding="utf-8")
+    (lab / "project-install.sh").write_text(
+        "#!/usr/bin/env bash\n# Rendered by the runner (run.prepare_work): the project's toolchain, then work/.\nset -euo pipefail\n"
+        + f'export LAB_TARGET_PATH="${{LAB_TARGET_PATH:-{WORK_TARGET_MOUNT}}}"\n'
+        + (PROJECT_NODE_SH.replace("__BIN__", TOOLCHAIN_BIN) if node else "")
+        + "bash .lab/project-prepare.sh\n",
+        encoding="utf-8",
+    )
+    return {"node": node_major(target_dir) if node else None}
+
+
 def prepare_app(
     src: Path,
     work_dir: Path,
@@ -824,6 +966,10 @@ def main(argv: list[str] | None = None) -> int:
     p_app.add_argument("--health")
     p_app.add_argument("--env", type=Path)
 
+    p_work = sub.add_parser("project-scripts", help="render the scripts that prepare work/ from a path or repo target")
+    p_work.add_argument("target_dir", type=Path)
+    p_work.add_argument("work_dir", type=Path)
+
     sub.add_parser("host-runtime", help="print the host container runtime burner will use (docker | container | none)")
     p_img = sub.add_parser("resolve-image", help="save an image ref to a tarball via the host runtime (Docker or Apple container)")
     p_img.add_argument("ref")
@@ -851,6 +997,10 @@ def main(argv: list[str] | None = None) -> int:
             summary = {k: v for k, v in stack.items() if k != "env_keys"}
             summary["env_keys"] = stack.get("env_keys", [])
             print(json.dumps(summary))
+        elif args.action == "project-scripts":
+            if not args.target_dir.is_dir():
+                raise SourceError(f"{args.target_dir}: not a folder (a prepared work/ needs a folder or a repository)")
+            print(json.dumps(write_project_scripts(args.target_dir, args.work_dir)))
         elif args.action == "host-runtime":
             rt = host_runtime()
             print(rt.name if rt else "none")

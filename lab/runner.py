@@ -163,6 +163,8 @@ class Plan:
     # Literal --app-env values redacted from logs, evidence and the report.
     app_env_values: list[str] = field(default_factory=list)
     disk_need: int = 0
+    # run.prepare_work on a path or repo target: work/ is made by the project-install step.
+    prepare_work: bool = False
     preflight: list[Step] = field(default_factory=list)
     setup: list[Step] = field(default_factory=list)
     agent_step: Step | None = None
@@ -647,9 +649,16 @@ def build_plan(
     if app_src_is_repo:
         app_hosts = sources.all_ecosystem_hosts()
     acp_hosts = list(agent.acp_install_hosts) if acp and agent.acp_install else []
+    # run.prepare_work: Node.js and the npm dependencies of a target with a
+    # package.json. A repo target is only known after the host clone, so the
+    # npm hosts are opened for it whatever it holds.
+    prepare_work = recipe.run.get("prepare_work") is True and kind in ("path", "repo")
+    work_hosts: list[str] = []
+    if prepare_work and (kind == "repo" or (target_path is not None and sources.needs_node(target_path))):
+        work_hosts = sources.ecosystem_hosts("npm")
     install_only = [
         h
-        for h in dict.fromkeys(recipe.install_allow + app_hosts + acp_hosts)
+        for h in dict.fromkeys(recipe.install_allow + app_hosts + work_hosts + acp_hosts)
         if h not in policy["allow"] and not any(scope_mod._matches(d, h) for d in policy["deny"])
     ]
 
@@ -712,6 +721,7 @@ def build_plan(
         operator_notes=list(operator_notes or []),
         app_env_values=app_env_values,
         disk_need=disk_need,
+        prepare_work=prepare_work,
     )
     workspace = str(plan.workspace)
     linux = recipe.linux
@@ -742,6 +752,15 @@ def build_plan(
                 "target-identity",
                 _sources_argv("repo-identity", repo_dir, run_dir / "target-identity.json"),
                 "record the credential-free repo URL and commit SHA",
+                host=True,
+            )
+        )
+    if prepare_work:
+        plan.setup.append(
+            Step(
+                "project-scripts",
+                _sources_argv("project-scripts", repo_dir if kind == "repo" else target_path, workspace),
+                "render .lab/project-install.sh and .lab/project-prepare.sh from the target (Node.js only with a package.json)",
                 host=True,
             )
         )
@@ -878,6 +897,21 @@ def build_plan(
                 "install the recipe's pinned tools inside the sandbox",
                 timeout=1800,
             )
+        )
+    if prepare_work:
+        plan.setup.append(
+            Step(
+                "project-install",
+                sbx.exec_(sandbox, ["bash", ".lab/project-install.sh"], workdir=workspace, env={"LAB_TARGET_PATH": TARGET_MOUNT}),
+                "install the project's Node.js when it has a package.json, copy the target into work/ as a clean git checkout "
+                "and install its npm dependencies (npm hosts are install-only)",
+                timeout=1800,
+            )
+        )
+        plan.notes.append(
+            "work/ is prepared before the agent starts: a clean git checkout of the target as given. For a target with a "
+            "package.json, Node.js and the npm dependencies are installed inside the sandbox during the install window — "
+            "lifecycle scripts (npm postinstall and similar) execute there, never on the host."
         )
     if acp and agent.acp_install:
         plan.setup.append(
@@ -1268,6 +1302,8 @@ def workspace_manifest(plan: Plan) -> list[str]:
         files.append(".lab/scope.json")
     if plan.target_kind == "app":
         files += ["app/", ".lab/app.json", ".lab/app-install.sh", ".lab/app-start.sh"]
+    if plan.prepare_work:
+        files += ["work/", ".lab/project-install.sh", ".lab/project-prepare.sh"]
     for skill in recipe.skills():
         files.append(f"{plan.agent.skills_dir}/{skill.name}/")
     for name in recipe.run.get("shared_skills") or []:
@@ -1333,6 +1369,15 @@ def _target_section(plan: Plan) -> list[str]:
     if kind != "path" and plan.target:
         lines.append(f"- Supporting files from the user (for example a schema) are mounted read-only at `{TARGET_MOUNT}`.")
         env.append(f"LAB_TARGET_PATH={TARGET_MOUNT}")
+    if plan.prepare_work:
+        lines.append(
+            "- `work/` in the workspace is prepared by the runner: a clean git checkout of the target as given "
+            "(`.lab/project-prepare.sh`). Do not copy the target again."
+        )
+        lines.append(
+            "- For a target with a `package.json`, Node.js (`node`, `npm`, `npx`) and the npm dependencies "
+            "(`work/node_modules`, never in the patch) are installed; the package hosts are closed again."
+        )
     lines.append(f"- Environment: `{', '.join(env)}`")
     return lines
 

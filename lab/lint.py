@@ -180,6 +180,10 @@ def lint_recipe(recipe: Recipe, repo_root: Path = REPO_ROOT) -> list[str]:
     timeout = run.get("timeout_minutes")
     if not isinstance(timeout, int) or not 1 <= timeout <= 480:
         errors.append("recipe.yaml: run.timeout_minutes must be an integer between 1 and 480")
+    if "prepare_work" in run and not isinstance(run["prepare_work"], bool):
+        errors.append("recipe.yaml: run.prepare_work must be true or false")
+    elif run.get("prepare_work") is True and not {"path", "repo"} & set(recipe.targets):
+        errors.append("recipe.yaml: run.prepare_work needs a 'path' or 'repo' target in run.targets")
     for key, hosts in (("allow", recipe.network_allow), ("install_allow", recipe.install_allow)):
         for host in hosts:
             host_errors: list[str] = []

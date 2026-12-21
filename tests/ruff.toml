@@ -1,7 +1,7 @@
 # Same rules as ../pyproject.toml, with one exception.
 # tests/acceptance/qa-scenarios/, tests/acceptance/qa-a11y/,
 # tests/acceptance/ux-persona/, tests/acceptance/ux-design/, tests/acceptance/agent-dev/, tests/acceptance/playwright-image/,
-# tests/acceptance/doctor-docker-api/, tests/acceptance/exec/ and tests/acceptance/app-toolchain/ are locked
+# tests/acceptance/doctor-docker-api/, tests/acceptance/exec/, tests/acceptance/app-toolchain/ and tests/acceptance/agent-dev-toolchain/ are locked
 # by Stip (hash-checked) and were
 # approved with hand-wrapped argument lists that `ruff format` would rewrite.
 # They are still linted; only the format check skips them. Remove this file
@@ -11,4 +11,4 @@ extend = "../pyproject.toml"
 src = [".."]
 
 [format]
-exclude = ["acceptance/qa-scenarios/*.py", "acceptance/qa-a11y/*.py", "acceptance/ux-persona/*.py", "acceptance/ux-design/*.py", "acceptance/agent-dev/*.py", "acceptance/playwright-image/*.py", "acceptance/doctor-docker-api/*.py", "acceptance/exec/*.py", "acceptance/app-toolchain/*.py"]
+exclude = ["acceptance/qa-scenarios/*.py", "acceptance/qa-a11y/*.py", "acceptance/ux-persona/*.py", "acceptance/ux-design/*.py", "acceptance/agent-dev/*.py", "acceptance/playwright-image/*.py", "acceptance/doctor-docker-api/*.py", "acceptance/exec/*.py", "acceptance/app-toolchain/*.py", "acceptance/agent-dev-toolchain/*.py"]
