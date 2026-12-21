@@ -57,6 +57,29 @@ PLAYWRIGHT_IMAGE="$(lab_playwright_image "$PLAYWRIGHT_VERSION")"   # prints lab-
 
 `recipes/qa/scenarios` is the shortest example.
 
+### A recipe that works on a copy of the target
+
+A recipe whose agent changes or builds the user's repository asks the runner for a prepared copy, in `recipe.yaml`:
+
+```yaml
+run:
+  targets: [path, repo]
+  prepare_work: true
+```
+
+- The key is a boolean and needs `path` or `repo` in `run.targets`; `lab lint` refuses anything else. Without the key, nothing changes: the agent gets the read-only mount at `/home/agent/target` and no copy.
+- The runner adds one step, `project-install`, after `tools` and before the agent, inside the install window. It runs `.lab/project-install.sh`, which the runner renders from the target.
+- `.lab/project-prepare.sh` copies the target into `work/` in the workspace, history included, and makes it a clean git checkout: `git -C work status --porcelain` prints nothing when the agent starts.
+  - A target with uncommitted work gets it in one commit, `baseline: the target as given`, and its `git status --porcelain` in `evidence/artifacts/status-before.txt`.
+  - A plain folder, or a git worktree whose `.git` file points to a folder that is not mounted, becomes a new repository with that single baseline commit.
+- For a target with a `package.json` at its root, `.lab/node-toolchain.sh` (the script of `burner exec`) first installs Node.js when the sandbox has none or an older one: the major in `engines.node`, 22 without it. `node`, `npm` and `npx` are linked into `/usr/local/bin`, so they resolve in every shell of the agent.
+- Its dependencies (`dependencies`, `devDependencies`, `optionalDependencies`) are then installed in `work/`: `npm ci` with a `package-lock.json`, `npm install --no-package-lock` without one. `node_modules` is ignored through `work/.git/info/exclude`, as is any other file the install leaves untracked, so a patch made from `work/` never holds them.
+- `registry.npmjs.org:443` and `nodejs.org:443` are install-only: do not list them in `install_allow`. The runner opens them for a `path` target with a `package.json` and for every `repo` target (its content is only known after the clone), and closes them before the agent starts. A `path` target without a `package.json` opens neither.
+- A failed install fails the step: the run stops before the agent starts.
+- Not covered: other ecosystems, pnpm and yarn projects' dependencies, private registries, a `package.json` below the root.
+
+In `AGENTS.md` and the skills, say that `work/` is prepared and that the agent must not copy the target again or commit. `recipes/dev/agent-dev` is the example.
+
 ## 4. Write AGENTS.md
 
 Write for an agent that will follow it literally.
