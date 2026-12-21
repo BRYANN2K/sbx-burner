@@ -53,7 +53,7 @@ The plan reuses the app steps of a preview and adds one step:
 4. `app-install`: the install command runs inside the sandbox.
 5. `policy-close:<host>`: every install host is closed again. This is the install window: the registries are reachable during the install and at no other time.
 6. `exec`: `sbx exec ... -- sh -c CMD` runs the command inside the sandbox, in the copy of the folder.
-7. The sandbox is removed with `sbx rm --force <sandbox>`. This always happens once the sandbox was created: when the command fails, when it is stopped at the timeout, when the install fails and when you press Ctrl-C.
+7. The sandbox is removed with `sbx rm --force <sandbox>`. This always happens once the sandbox was created: when the command fails, when it is stopped at the timeout, when the install fails, when you press Ctrl-C and when burner receives SIGTERM or SIGHUP (a closed terminal, a supervisor that stops it). Signals are ignored while the removal runs, so a second Ctrl-C does not leave the sandbox behind. Only SIGKILL cannot be handled: after one, run `sbx rm --force <sandbox>` yourself.
 
 There is no credential check, no tools step, no agent, no report and no published port.
 
@@ -74,7 +74,9 @@ burner's exit code says whether the command **ran**, not whether it passed. Read
 | 0 | The command ran. Its exit code is in `exec.json` (and on the `exit <code>` line). Also: the dry run printed its plan. |
 | 2 | Refused before any `sbx` call: no `--cmd`, `APP` is not a folder, `--timeout-min` below 1, `--app-env` file not found, runs directory inside the app folder. |
 | 3 | `sbx` is not installed or not on PATH. |
-| 4 | The sandbox could not run the command: `sbx create`, the install or another step failed. The reason is on stderr, the step logs are in `logs/` of the run directory, and no `exec.json` is written. |
+| 4 | The sandbox could not run the command: `sbx create`, the install or another step failed, `sbx exec` could not reach the sandbox, or burner was interrupted or stopped by a signal. The reason is on stderr, the step logs are in `logs/` of the run directory, and no `exec.json` is written. |
+
+`sbx exec` exits with the command's code, but it also exits non-zero when the sandbox is gone or the daemon is down. So after a non-zero exit burner asks the sandbox once more (`sbx exec <sandbox> -- true`, logged in `logs/exec-check.log`). When the sandbox answers, the code is the command's and burner exits 0. When it does not, the command did not run: burner exits 4, writes no `exec.json`, and what `sbx` printed is in `exec.log`. A command that takes its own sandbox down is reported the same way.
 
 A command stopped at the timeout counts as a command that ran: burner exits 0, `timed_out` is `true` and `exit_code` is 124.
 
