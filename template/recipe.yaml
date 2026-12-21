@@ -31,6 +31,10 @@ run:
   # target_health: /          # HTTP path polled after --target-port starts
                              # the user's container (default "/").
   snapshot: false
+  # prepare_work: true       # path and repo targets: the runner makes work/,
+                             # a clean git checkout of the target, with
+                             # Node.js and the npm dependencies of a
+                             # package.json, before the agent starts.
   tools: tools/install.sh
   shared_skills: [evidence-hygiene]
   network:

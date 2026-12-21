@@ -1,6 +1,6 @@
 ---
 name: patch-loop
-description: The loop of a dev/agent-dev run - read the task, copy the read-only target, test, change in small diffs, test again, write the patch with devpatch.py. Use when TASK.md asks for a code change, a fix or a feature that must come back as a patch.
+description: The loop of a dev/agent-dev run - read the task, check the prepared copy work/, test, change in small diffs, test again, write the patch with devpatch.py. Use when TASK.md asks for a code change, a fix or a feature that must come back as a patch.
 ---
 
 # Patch loop
@@ -19,24 +19,27 @@ Read TASK.md, section "Operator notes". Write down, before any edit:
 - the test command, if it gives one;
 - whether it asks for a final JSON reply, and its exact shape.
 
-## 2. Copy the target
+## 2. Check the prepared copy
+
+`work/` is prepared by the runner before you start: a copy of the target,
+with its history, as a clean git checkout. Do not copy `$T` again and do
+not commit.
 
 ```bash
-mkdir -p "$A" "$W" && cp -a "$T"/. "$W"/
+mkdir -p "$A"
 git -C "$W" rev-parse --show-toplevel   # must print the path of work/
 git -C "$W" status --porcelain          # must print nothing
+git -C "$W" log --oneline -n 3
 ```
 
-- `rev-parse` fails: the target is not a checkout. `git -C "$W" init -q`,
-  then the baseline commit below.
-- `status` prints lines: the target has uncommitted work. Save them to
-  `$A/status-before.txt`, then the baseline commit.
-
-```bash
-git -C "$W" config user.name agent-dev
-git -C "$W" config user.email agent-dev@example.invalid
-git -C "$W" add -A && git -C "$W" commit -q -m "baseline: the target as given"
-```
+- A last commit `baseline: the target as given` means the target had
+  uncommitted work (its status is in `$A/status-before.txt`) or was not a
+  usable git checkout. Say so in the summary under "Noticed".
+- For a project with a `package.json`, `node --version` and
+  `npm --version` answer and the dependencies are in `work/node_modules`,
+  which git ignores (`work/.git/info/exclude`).
+- `rev-parse` fails or `status` prints lines: the preparation went wrong.
+  Record it and stop; do not rebuild the copy.
 
 Read the project's own AGENTS.md, README and CONTRIBUTING in `work/` for
 how it is tested and styled.
@@ -45,7 +48,9 @@ how it is tested and styled.
 
 Find the test command: the task, then the project's docs, then its files
 (`Makefile`, `scripts/`, `pyproject.toml`, `package.json`, `go.mod`,
-`Cargo.toml`, a CI workflow). Prefer the one CI runs.
+`Cargo.toml`, a CI workflow). Prefer the one CI runs. A Node project's
+command (`npm test`, `node --test`) runs as it is: Node.js and the
+dependencies are installed.
 
 ```bash
 ( cd "$W" && { echo '$ python3 -m unittest -q'; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -q; echo "exit code: $?"; } ) > "$A/tests-before.txt" 2>&1
@@ -121,7 +126,7 @@ Noticed), `$A/reply.json` when the task asked for a JSON reply, then
 
 - Committing the change: `make` diffs against `HEAD`, so a committed change
   gives an empty patch. Undo with `git -C "$W" reset --soft HEAD~1`, back to
-  the baseline or the target's own HEAD, never further.
+  the `HEAD` that `work/` had when you started, never further.
 - Writing the patch with `git diff > file`: it misses new files. Use
   `devpatch.py make`.
 - Running `make` from inside `work/` with a relative OUT: the paths are
@@ -131,7 +136,8 @@ Noticed), `$A/reply.json` when the task asked for a JSON reply, then
   runs with `PYTHONDONTWRITEBYTECODE=1`, as in steps 3 and 5.
 - Fixing a test instead of the code, or adding `skip`, to reach `0`.
 - Reporting `tests_failed_after: 0` when the tests did not run: that is `-1`.
-- `pip install`, `npm install`, `go get`: the network is closed. A new
+- `pip install`, `npm install`, `go get`: the network is closed. What
+  `package.json` declared is already in `work/node_modules`; a new
   dependency that cannot be fetched cannot be tested; say so instead.
 - Opening `.env` or a key file "to see how the app is configured": never.
 - A JSON reply wrapped in a code fence or followed by a sentence: the file

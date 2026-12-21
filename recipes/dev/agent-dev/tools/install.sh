@@ -3,7 +3,8 @@
 # A slim Debian image has neither: apt adds what is missing, as root and
 # through the install_allow hosts of recipe.yaml. An image that already has
 # both needs no network here. A failure stops the run before the agent starts.
-# The project's own toolchain and dependencies are not installed here.
+# The project's own toolchain and dependencies are not installed here: the
+# runner's project-install step does it (run.prepare_work in recipe.yaml).
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR
 # shellcheck source=../../../../kits/lab-tools/lab-install.sh

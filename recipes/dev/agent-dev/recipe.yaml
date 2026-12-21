@@ -11,7 +11,8 @@ variants:
     # tools/devpatch.py needs git and Python 3. debian:stable-slim ships
     # neither: tools/install.sh adds what is missing with apt (root, and the
     # install_allow hosts below) before the agent starts, and fails the run
-    # there when it cannot. The project's own toolchain is not installed.
+    # there when it cannot. Node.js comes with run.prepare_work, for a target
+    # with a package.json; no other toolchain of the project is installed.
     image: debian:stable-slim
     sbxenv: sbxenv.yaml
   macos:
@@ -20,18 +21,23 @@ variants:
 run:
   timeout_minutes: 60
   # required: the repository to change, mounted read-only at
-  # /home/agent/target. The agent copies it into the workspace and returns
-  # a patch; it never writes to the mount.
+  # /home/agent/target. The agent works on a copy in the workspace and
+  # returns a patch; it never writes to the mount.
   target: required
   # path: a local folder. repo: a git repository cloned on the host with the
   # user's own git login (history kept, .git/config scrubbed), mounted alike.
   targets: [path, repo]
   snapshot: false
+  # The runner makes work/ before the agent starts: a clean git checkout of
+  # the target as given. For a target with a package.json it installs
+  # Node.js and the npm dependencies first; registry.npmjs.org:443 and
+  # nodejs.org:443 are then open for that step only.
+  prepare_work: true
   tools: tools/install.sh
   shared_skills: [evidence-hygiene]
   network:
     # The agent only needs its API host, which the runner adds. No package
-    # download during the task.
+    # download during the task: the dependencies are installed before it.
     allow: []
     # Opened for the tools step only; closed before the agent starts.
     install_allow:
