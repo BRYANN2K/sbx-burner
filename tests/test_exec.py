@@ -1,0 +1,209 @@
+"""Unit tests for lab/exec.py: the plan and its execution with a fake sbx."""
+
+import datetime as dt
+import json
+import subprocess
+import sys
+
+import pytest
+
+from lab import exec as exec_mod
+from lab import runner
+
+NOW = dt.datetime(2026, 11, 21, 10, 30, 0)
+
+
+def _app(tmp_path, **files):
+    app = tmp_path / "app"
+    app.mkdir()
+    for name, text in (files or {"index.html": "hi\n"}).items():
+        (app / name).write_text(text)
+    return app
+
+
+def _plan(tmp_path, app, command="sh test.sh", **kw):
+    return exec_mod.build_plan(str(app), command, runs_dir=tmp_path / "runs", now=NOW, suffix="ab12", **kw)
+
+
+def _fake(fail: str | None, calls: list):
+    def execute(argv, timeout):
+        calls.append(argv)
+        failed = fail is not None and fail in " ".join(argv)
+        return subprocess.CompletedProcess(argv, 1 if failed else 0, "", "boom" if failed else "")
+
+    return execute
+
+
+def _command(code: int, output: str, calls: list, timed_out: bool = False):
+    def run_command(argv, timeout, out_path):
+        calls.append(argv)
+        out_path.write_text(output)
+        return code, timed_out
+
+    return run_command
+
+
+def test_plan_holds_the_app_steps_and_one_exec_step(tmp_path):
+    plan = _plan(tmp_path, _app(tmp_path))
+    assert plan.sandbox == "lab-exec-103000-ab12" and plan.run_id == "20261121-103000-exec-ab12"
+    assert [s.name for s in plan.steps] == ["target-app-prepare", "create", "app-install", "exec"]
+    create = plan.steps[1].argv
+    assert create[:2] == ["sbx", "create"] and create[-2] == "shell" and create[-1] == str(plan.workspace)
+    assert "--publish" not in create
+    step = plan.steps[-1]
+    assert step.argv[-3:] == ["sh", "-c", "sh test.sh"]
+    assert step.argv[step.argv.index("--workdir") + 1] == str(plan.workspace / "app")
+    assert step.timeout == 30 * 60
+    assert plan.stop == ["sbx", "rm", "--force", "lab-exec-103000-ab12"]
+
+
+def test_two_plans_of_the_same_second_do_not_share_a_name(tmp_path):
+    app = _app(tmp_path)
+    first = exec_mod.build_plan(str(app), "true", runs_dir=tmp_path / "runs", now=NOW)
+    second = exec_mod.build_plan(str(app), "true", runs_dir=tmp_path / "runs", now=NOW)
+    assert first.sandbox != second.sandbox and first.run_dir != second.run_dir
+
+
+def test_install_hosts_open_for_the_install_and_close_before_the_command(tmp_path):
+    app = _app(tmp_path, **{"package.json": '{"scripts": {"test": "node --test"}}'})
+    plan = _plan(tmp_path, app, command="npm test", timeout_min=5)
+    names = [s.name for s in plan.steps]
+    assert plan.install_only, "a node app has install-only hosts"
+    closes = [n for n in names if n.startswith("policy-close:")]
+    assert closes == [f"policy-close:{h}" for h in plan.install_only]
+    assert names.index("policy-allow-install") < names.index("app-install") < names.index(closes[0])
+    assert names.index(closes[-1]) < names.index("exec") == len(names) - 1
+    assert plan.steps[-1].timeout == 300
+    assert not {"credentials", "tools", "agent", "report", "app-start", "app-health"} & set(names)
+
+
+@pytest.mark.parametrize("kw", [{"command": ""}, {"command": "  "}, {"timeout_min": 0}, {"timeout_min": -1}, {"app_env": "missing.env"}])
+def test_bad_options_are_refused(tmp_path, kw):
+    with pytest.raises(runner.Refused) as exc:
+        _plan(tmp_path, _app(tmp_path), **kw)
+    assert exc.value.code == runner.EXIT_REFUSED
+
+
+def test_app_must_be_a_folder_outside_the_runs_dir(tmp_path):
+    app = _app(tmp_path)
+    with pytest.raises(runner.Refused, match="not a folder"):
+        exec_mod.build_plan(str(tmp_path / "missing"), "true", runs_dir=tmp_path / "runs")
+    with pytest.raises(runner.Refused, match="not a folder"):
+        exec_mod.build_plan("owner/repo@main", "true", runs_dir=tmp_path / "runs")
+    with pytest.raises(runner.Refused, match="runs folder"):
+        exec_mod.build_plan(str(app), "true", runs_dir=app / "runs")
+
+
+def test_the_exit_code_comes_back_and_the_sandbox_is_removed(tmp_path):
+    plan = _plan(tmp_path, _app(tmp_path))
+    calls, lines = [], []
+    output = "".join(f"line {i}\n" for i in range(300))
+    code, result = exec_mod.execute_plan(plan, _fake(None, calls), _command(3, output, calls), lines.append)
+    assert code == runner.EXIT_OK
+    assert calls == [s.argv for s in plan.steps] + [plan.stop]
+    assert result["schema_version"] == "1" and result["command"] == "sh test.sh"
+    assert result["exit_code"] == 3 and result["timed_out"] is False and isinstance(result["seconds"], float)
+    tail = result["output_tail"].splitlines()
+    assert len(tail) == 200 and tail[0] == "line 100" and tail[-1] == "line 299"
+    assert json.loads((plan.run_dir / "exec.json").read_text()) == result
+    assert (plan.run_dir / "exec.log").read_text() == output
+    assert list(result) == ["schema_version", "command", "exit_code", "timed_out", "seconds", "output_tail"]
+
+
+def test_a_timeout_is_reported_and_the_sandbox_is_removed(tmp_path):
+    plan = _plan(tmp_path, _app(tmp_path))
+    calls = []
+    code, result = exec_mod.execute_plan(plan, _fake(None, calls), _command(124, "partial\n", calls, True), lambda _: None)
+    assert code == runner.EXIT_OK and result["timed_out"] is True and result["exit_code"] == 124
+    assert result["output_tail"] == "partial" and calls[-1] == plan.stop
+
+
+def test_env_values_never_reach_the_output(tmp_path):
+    app = _app(tmp_path, **{"index.html": "hi\n", ".env": "TOKEN=s3cr3t-value\n"})
+    plan = _plan(tmp_path, app)
+    _, result = exec_mod.execute_plan(plan, _fake(None, []), _command(0, "token s3cr3t-value\n", []), lambda _: None)
+    assert "s3cr3t-value" not in result["output_tail"] and "token" in result["output_tail"]
+    assert "s3cr3t-value" not in (plan.run_dir / "exec.log").read_text()
+    assert "s3cr3t-value" not in (plan.run_dir / "exec.json").read_text()
+
+
+def test_failed_install_removes_the_sandbox_and_writes_no_result(tmp_path):
+    plan = _plan(tmp_path, _app(tmp_path))
+    calls, ran, lines = [], [], []
+    code, result = exec_mod.execute_plan(plan, _fake("app-install.sh", calls), _command(0, "", ran), lines.append)
+    assert code == runner.EXIT_RUN_FAILED and result is None
+    assert ran == [] and calls[-1] == plan.stop
+    assert not (plan.run_dir / "exec.json").exists()
+    assert "app-install" in "\n".join(lines)
+
+
+def test_failure_before_create_removes_nothing(tmp_path):
+    plan = _plan(tmp_path, _app(tmp_path))
+    calls = []
+    code, result = exec_mod.execute_plan(plan, _fake("prepare-app", calls), _command(0, "", calls), lambda _: None)
+    assert code == runner.EXIT_RUN_FAILED and result is None and len(calls) == 1
+
+
+def test_failed_create_removes_nothing(tmp_path):
+    plan = _plan(tmp_path, _app(tmp_path))
+    calls = []
+    code, _ = exec_mod.execute_plan(plan, _fake("sbx create", calls), _command(0, "", calls), lambda _: None)
+    assert code == runner.EXIT_RUN_FAILED and plan.stop not in calls
+
+
+def test_a_command_that_cannot_start_is_a_failed_run(tmp_path):
+    plan = _plan(tmp_path, _app(tmp_path))
+    calls, lines = [], []
+
+    def run_command(argv, timeout, out_path):
+        raise FileNotFoundError("sbx")
+
+    code, result = exec_mod.execute_plan(plan, _fake(None, calls), run_command, lines.append)
+    assert code == runner.EXIT_RUN_FAILED and result is None and calls[-1] == plan.stop
+    assert not (plan.run_dir / "exec.json").exists()
+
+
+def test_failed_removal_is_reported_with_the_stop_command(tmp_path):
+    plan = _plan(tmp_path, _app(tmp_path))
+    lines = []
+
+    def execute(argv, timeout):
+        failed = argv == plan.stop
+        return subprocess.CompletedProcess(argv, 1 if failed else 0, "", "rm: daemon unreachable" if failed else "")
+
+    code, result = exec_mod.execute_plan(plan, execute, _command(0, "ok\n", []), lines.append)
+    text = "\n".join(lines)
+    assert code == runner.EXIT_OK and result["exit_code"] == 0
+    assert "could not remove the sandbox" in text and "sbx rm --force lab-exec-103000-ab12" in text and "daemon unreachable" in text
+
+
+def test_an_existing_run_dir_is_refused_before_anything_runs(tmp_path):
+    plan = _plan(tmp_path, _app(tmp_path))
+    plan.run_dir.mkdir(parents=True)
+    calls = []
+    with pytest.raises(runner.Refused):
+        exec_mod.execute_plan(plan, _fake(None, calls), _command(0, "", calls), lambda _: None)
+    assert calls == []
+
+
+def test_the_default_command_runner_merges_output_and_stops_at_the_timeout(tmp_path):
+    out = tmp_path / "out.log"
+    argv = [sys.executable, "-c", "import sys; print('to-stdout'); print('to-stderr', file=sys.stderr); sys.exit(7)"]
+    assert exec_mod.run_command(argv, 60, out) == (7, False)
+    assert "to-stdout" in out.read_text() and "to-stderr" in out.read_text()
+    argv = [sys.executable, "-c", "import time; print('started', flush=True); time.sleep(60)"]
+    assert exec_mod.run_command(argv, 2, out) == (exec_mod.EXIT_TIMEOUT, True)
+    assert "started" in out.read_text()
+
+
+def test_renderings(tmp_path):
+    plan = _plan(tmp_path, _app(tmp_path), command="node --test")
+    text = exec_mod.render_plan(plan)
+    assert "lab-exec-103000-ab12" in text and "node --test" in text and "exec:" in text
+    data = exec_mod.plan_json(plan)
+    assert data["schema_version"] == "1" and data["command"] == "node --test" and data["timeout_min"] == 30
+    assert [s["name"] for s in data["steps"]] == [s.name for s in plan.steps]
+    result = {"exit_code": 3, "timed_out": False, "output_tail": "a\nb"}
+    assert exec_mod.result_text(result) == "a\nb\nexit 3"
+    assert exec_mod.result_text({"exit_code": 0, "timed_out": False, "output_tail": ""}) == "exit 0"
+    assert exec_mod.result_text({"exit_code": 124, "timed_out": True, "output_tail": ""}) == "exit 124 (timed out)"
