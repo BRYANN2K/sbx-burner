@@ -171,6 +171,10 @@ git apply runs/<id>/evidence/artifacts/changes.patch
 
 `burner preview APP` starts an app (a folder or `owner/repo@branch`) in a disposable sandbox and publishes it on `127.0.0.1` only, so you can try a branch without running its code on your machine. It prints the URL and the `sbx rm --force` command that stops it. Details: [docs/preview.md](docs/preview.md).
 
+## Run a command in a sandbox
+
+`burner exec APP --cmd CMD` copies a folder into a disposable sandbox, installs its dependencies there, runs one command (a test suite, a check script) with no agent, and returns its exit code and output in `exec.json`. The sandbox is always removed at the end. Details: [docs/exec.md](docs/exec.md).
+
 ## Safety
 
 - Pentest recipes need a scope file. burner refuses to start without one.
@@ -207,6 +211,7 @@ burner update
 - [Scope and safety](docs/scope-and-safety.md)
 - [Live runs](docs/live-runs.md)
 - [Preview: try a pull request's app in a sandbox](docs/preview.md)
+- [Exec: run one command in a sandbox](docs/exec.md)
 - [Recipe format](docs/recipe-format.md) and [writing a recipe](docs/writing-a-recipe.md)
 - [Evidence and reports](docs/evidence-and-reports.md)
 - [Roadmap](docs/roadmap.md)

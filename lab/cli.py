@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, approve, evals, lint, preview, probe, runner, sbx, scope_new
+from . import exec as exec_mod
 from . import scope as scope_mod
 from .recipe import RecipeError, discover, find
 from .sbx import AGENTS
@@ -284,6 +285,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--json", action="store_true", help="machine-readable output (the plan with --dry-run, the ready preview otherwise)"
     )
     p_prev.set_defaults(func=preview.main)
+
+    p_exec = sub.add_parser("exec", help="run one command in a disposable sandbox, with no agent, and return its exit code")
+    p_exec.add_argument("app", metavar="APP", help="the project: a local folder, copied into the sandbox workspace")
+    p_exec.add_argument("--cmd", metavar="CMD", required=True, help="the command, run with `sh -c` in the copy of APP")
+    p_exec.add_argument("--app-install", metavar="CMD", help="override the detected install command")
+    p_exec.add_argument("--app-env", metavar="FILE", help="dotenv file copied to .env in the copy; values are redacted from the output")
+    p_exec.add_argument(
+        "--timeout-min", metavar="N", type=int, default=exec_mod.DEFAULT_TIMEOUT_MIN, help="stop the command after N minutes (default 30)"
+    )
+    p_exec.add_argument("--runs-dir", metavar="DIR", type=Path, help="where the run directory is created (default: ./runs)")
+    p_exec.add_argument("--dry-run", action="store_true", help="print the plan and run nothing")
+    p_exec.add_argument("--json", action="store_true", help="machine-readable output (the plan with --dry-run, exec.json otherwise)")
+    p_exec.set_defaults(func=exec_mod.main)
 
     p_list = sub.add_parser("list", help="list recipes")
     p_list.set_defaults(func=_cmd_list)
