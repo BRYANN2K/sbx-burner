@@ -1,0 +1,33 @@
+{
+  "id": "agent-dev-toolchain",
+  "title": "give agent-dev the project's Node.js and dependencies",
+  "type": "feat",
+  "scope": "recipe",
+  "breaking": "",
+  "acceptance": "python3 -m unittest discover -s {dir} -p '*_test.py' -v",
+  "depends_on": [],
+  "files": [
+    "lab/**",
+    "recipes/dev/agent-dev/**",
+    "docs/writing-a-recipe.md",
+    "recipes.yaml",
+    "template/**",
+    "tests/**"
+  ],
+  "docs": [
+    "docs/writing-a-recipe.md",
+    "recipes/dev/agent-dev/RECIPE.md"
+  ],
+  "risk": "medium",
+  "max_attempts": 6,
+  "max_cost_usd": 10.0,
+  "questions": [],
+  "try": {
+    "command": "python3 -m unittest discover -s tests/acceptance/agent-dev-toolchain -p '*_test.py' -v",
+    "scenarios": [
+      "burner run dev/agent-dev on a Node 22 project with a small task: the report says tests: 0 failed after, and changes.patch has no node_modules.",
+      "Failure path: a dependency that does not exist in package.json: the run stops at project-install, before the agent starts."
+    ]
+  },
+  "max_diff_lines": 900
+}
