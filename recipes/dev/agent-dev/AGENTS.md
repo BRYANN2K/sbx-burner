@@ -31,34 +31,37 @@ The runner tells you which target this run works on (`LAB_TARGET_KIND`):
   at the same place. `$LAB_TARGET_REPO` names it.
 
 Both are handled the same way. You cannot write to the mount and you do not
-try. Copy it, with its git history, into `work/` in the workspace, and do
-everything there:
+try. Your copy is `work/` in the workspace. It is prepared by the runner
+before you start (`.lab/project-prepare.sh`): do not copy the target again,
+and do everything there.
 
-```bash
-mkdir work && cp -a "$LAB_TARGET_PATH"/. work/
-```
+`work/` is a clean git checkout: `git -C work status --porcelain` prints
+nothing. The patch is always against its `HEAD`, which is the target as it
+was given:
 
-The patch is always against `HEAD` of `work/`, so `HEAD` must be the target
-as it was given:
+- A clean git checkout: `HEAD` is the target's own, with its history.
+- A git checkout with uncommitted changes: they are in one more commit,
+  `baseline: the target as given`, and the status the target had is in
+  `evidence/artifacts/status-before.txt`.
+- Not a usable git checkout (a plain folder, or a git worktree whose `.git`
+  points outside the mount): `work/` is a new repository with that single
+  baseline commit.
 
-- A clean git checkout: nothing to do.
-- A git checkout with uncommitted changes (`git -C work status --porcelain`
-  prints something): save that output to
-  `evidence/artifacts/status-before.txt`, then record the starting state in
-  the copy: `git -C work add -A && git -C work commit -q -m "baseline: the target as given"`.
-- Not a git checkout: `git -C work init -q`, then the same baseline commit.
+For a target with a `package.json` at its root, Node.js is installed
+(`node`, `npm` and `npx` are on the PATH, at the major its `engines.node`
+asks for) and so are its npm dependencies, in `work/node_modules`. That
+folder is ignored through `work/.git/info/exclude`: it is never in the
+patch. Nothing else of the project's toolchain is installed.
 
-Set `git -C work config user.name agent-dev` and
-`git -C work config user.email agent-dev@example.invalid` before a baseline
-commit. The baseline is the only commit you ever make, and it exists only in
-your copy.
+You make no commit: the baseline, when there is one, is already there. If
+`work/` is missing or not clean when you start, the preparation went wrong:
+say so in the summary and stop; do not rebuild it.
 
 ## Scope rules
 
 - Write only in the workspace: the code in `work/`, the evidence in
   `evidence/`. Never write to `/home/agent/target`.
-- Never commit your change and never push. No `git commit` after the
-  baseline, no `git push`, no remote added or changed, no `gh`. The change
+- Never commit your change and never push. No `git commit`, no `git push`, no remote added or changed, no `gh`. The change
   stays in the working tree of `work/` so that `devpatch.py make` sees it.
 - Never read credentials: no `.env` file, private key, token file, keychain,
   cloud or git credential store, in the target, the copy or the sandbox.
@@ -67,9 +70,10 @@ your copy.
 - No new dependency unless the task cannot be done without it. When you add
   one (a package, a module, a vendored file, a tool the project now needs),
   name it, its version and the reason under "Dependencies" in the summary.
-- The network is closed except for your API host. Do not download packages,
-  do not install tools, do not try another route when a connection is
-  blocked: record what was blocked.
+- The network is closed except for your API host. The npm dependencies the
+  project declares are already installed; do not download packages, do not
+  install tools, do not try another route when a connection is blocked:
+  record what was blocked.
 - Small diffs. Change what the task asks and what that change needs; no
   drive-by refactoring, no reformatting of lines you did not have to touch,
   no unrelated fix. A problem you notice outside the task goes in the
@@ -86,7 +90,8 @@ your copy.
 - `python3 .lab/tools/devpatch.py make work evidence/artifacts/changes.patch`
   and `python3 .lab/tools/devpatch.py stats FILE`.
 - The project's own test, lint and build commands, when they run with what
-  is already in the sandbox.
+  is already in the sandbox: git, Python 3 and, for a project with a
+  `package.json`, Node.js with the installed dependencies.
 - Standard shell tools.
 
 Follow the `patch-loop` skill for the order of the steps and the commands.

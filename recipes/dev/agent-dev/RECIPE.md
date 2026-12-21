@@ -17,9 +17,9 @@ sources:
 
 # agent-dev
 
-A plain coding agent, in a sandbox. You give it a repository and a task; it
-copies the repository into its workspace, runs the project's tests, makes the
-change in small diffs, runs the tests again and writes the whole change as one
+A plain coding agent, in a sandbox. You give it a repository and a task; the
+runner copies the repository into the workspace, the agent runs the project's
+tests, makes the change in small diffs, runs the tests again and writes the whole change as one
 patch. The target is mounted read-only: the agent cannot change your files,
 and what it runs never touches your machine. The result is a patch, which you
 read and apply yourself.
@@ -29,8 +29,8 @@ read and apply yourself.
 - To have a change made without running an agent's commands on your machine.
 - To let a tool (Stip, a CI job) send a build step into a sandbox and apply
   the returned patch after review.
-- For a task that the project's own tests can check without downloading
-  anything (see "Limits").
+- For a task that the project's own tests can check with Python 3, or with
+  Node.js and the project's npm dependencies (see "Limits").
 
 ## What you get
 
@@ -54,6 +54,29 @@ repository (`--target-repo SRC[@REF]`: `owner/repo`, an https or ssh URL),
 cloned on the host with your own git login, so no credential enters the
 sandbox. Either way it is mounted read-only at `/home/agent/target` and the
 agent works on a copy, `work/`, with the git history.
+
+`work/` is prepared by the runner before the agent starts (step
+`project-install`, `run.prepare_work: true` in `recipe.yaml`):
+
+- The target is copied into `work/`, history included, and `work/` is a
+  clean git checkout. A target with uncommitted changes gets them in one
+  baseline commit, with its `git status` saved to
+  `evidence/artifacts/status-before.txt`. A plain folder, or a git worktree
+  whose `.git` points outside the folder, becomes a new repository with one
+  baseline commit.
+- For a target with a `package.json` at its root, Node.js is installed when
+  the sandbox has none or an older one: the latest release of the major in
+  `engines.node`, 22 without it, from nodejs.org, checked against its
+  checksum file. `node`, `npm` and `npx` are linked into `/usr/local/bin`.
+- Its npm dependencies are installed in `work/node_modules`: `npm ci` with
+  a `package-lock.json`, `npm install --no-package-lock` without one.
+  `node_modules` is ignored through `work/.git/info/exclude` and is never
+  in the patch.
+- `registry.npmjs.org:443` and `nodejs.org:443` are open for that step only
+  and closed before the agent starts. They are opened for a folder with a
+  `package.json`, and for every `--target-repo` (its content is only known
+  after the clone); never for a folder without one.
+- When the install fails, the run stops there and no task is attempted.
 
 Apply the result on a clean checkout of the commit the target was at:
 
@@ -108,18 +131,24 @@ stay the same.
 - No dependency is added without the summary saying which and why.
 - The network is closed except for the agent's API host. Nothing is
   downloaded during the task.
+- The project's npm install scripts (`postinstall` and similar) run inside
+  the sandbox, before the agent, with the two npm hosts open: never on your
+  machine.
 - The agent writes code that you will run. The patch is a proposal: review
   it and run your checks, as for any change. A large patch can hide an
   unrelated edit; `devpatch.py stats` lists the files it touches.
 
 ## Limits
 
-- A project whose tests download packages (`pip install`, `npm ci`,
+- Only Node.js and npm dependencies are prepared, from a `package.json` at
+  the root of the target. Not covered: a `package.json` below the root
+  (monorepos), pnpm and yarn projects' dependencies, private registries.
+- A project whose tests need other packages (`pip install`,
   `go mod download`) cannot run them here: the run records
-  `tests_failed_after: -1` and says why. Vendored or already installed
-  dependencies work.
-- The sandbox has git and Python 3 and nothing else of a toolchain. A
-  project that needs another one to run its tests is in the same case.
+  `tests_failed_after: -1` and says why. Vendored dependencies work.
+- Besides Node.js, the sandbox has git and Python 3 and nothing else of a
+  toolchain. A project that needs another one to run its tests is in the
+  same case.
 - git and Python 3 are installed with apt before the agent starts when the
   image lacks them (`debian:stable-slim` does). That step needs root in the
   sandbox and `deb.debian.org` and `security.debian.org` on port 80; when
@@ -129,7 +158,8 @@ stay the same.
 
 - Linux: a Debian image plus `kits/lab-tools`. `tools/install.sh` installs
   git and Python 3 with apt when the image lacks them, then checks that
-  `devpatch.py` starts.
+  `devpatch.py` starts. Node.js is downloaded from nodejs.org for a target
+  with a `package.json`.
 - macOS: planned, through macsbx.
 
 ## Licences
@@ -138,4 +168,5 @@ stay the same.
 | --- | --- | --- |
 | git | GPL-2.0 | from the image, or apt before the agent starts; executed only |
 | Python 3 | PSF-2.0 | from the image, or apt before the agent starts |
+| Node.js | MIT | downloaded from nodejs.org before the agent starts, for a target with a `package.json` |
 | `tools/devpatch.py` | Apache-2.0 | part of this recipe |
