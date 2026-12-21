@@ -7,9 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from lab import approve, runner, sbx
+from lab import approve, runner, sbx, wall
 
 NOW = dt.datetime(2026, 11, 21, 10, 30, 0)
+WALL_PY = str(Path(wall.__file__).resolve())
 
 
 def _plan(recipe, repo, tmp_path, **kw):
@@ -33,6 +34,8 @@ def test_plan_for_builtin_agent(make_recipe, repo, tmp_path):
         "--no-progress",
         "--skills",
         "off",
+        "--static-mcp",
+        "none",
         "--kit",
         str(repo / "kits/lab-tools"),
         "claude",
@@ -57,11 +60,13 @@ def test_plan_for_builtin_agent(make_recipe, repo, tmp_path):
     assert agent[agent.index("--") + 1 : -1] == [
         "claude",
         "--dangerously-skip-permissions",
+        "--strict-mcp-config",
         "--output-format",
         "stream-json",
         "--verbose",
         "-p",
     ]
+    assert "ENABLE_CLAUDEAI_MCP_SERVERS=false" in agent[: agent.index("--")]
     assert _argv(plan, "destroy") == ["sbx", "rm", "--force", "lab-demo-103000"]
     assert not any(s.name.startswith("egress-probe") for s in plan.all_steps())
     assert not (tmp_path / "runs").exists(), "building a plan must not touch the disk"
@@ -233,9 +238,11 @@ def test_execute_happy_path(make_recipe, repo, tmp_path):
         "create --name",
         "policy allow",
         "policy allow",
+        f"{WALL_PY} close",
         "exec --workdir",
         "policy rm",
         "policy rm",
+        f"{WALL_PY} close-later",
         "exec --workdir",
         "policy log",
         "rm --force",
@@ -609,15 +616,17 @@ def test_target_inspect_falls_back_to_image_id(make_recipe, repo, tmp_path):
 def test_recipe_without_targets_key_plans_as_before(make_recipe, repo, tmp_path):
     recipe = make_recipe(**{"recipe.yaml": ("  targets: [path]", "")})
     plan = _plan(recipe, repo, tmp_path)
-    # Same step list as the pre-targets runner: nothing new appears.
+    # Same step list as the pre-targets runner, plus the account wall: no target step appears.
     assert _names(plan) == [
         "credentials",
         "create",
         "policy-allow-install",
         "policy-allow",
+        "account-wall",
         "tools",
         "policy-close:github.com:443",
         "policy-close:release-assets.githubusercontent.com:443",
+        "account-wall-install",
         "agent",
         "policy-log",
         "destroy",

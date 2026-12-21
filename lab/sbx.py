@@ -19,6 +19,9 @@ from typing import Any
 from . import miniyaml
 
 SBX = "sbx"
+# Set on every agent process, ACP included: Claude Code then loads no
+# connector of the user's claude.ai account (docs/security/agent-network.md).
+AGENT_ENV = {"ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
 
 # Agent → sbx built-in agent name, sbx secret service, headless argv and the
 # hosts the agent itself needs. Credential setup: docs.docker.com/ai/sandboxes/
@@ -75,6 +78,7 @@ AGENTS: dict[str, Agent] = {
         headless=(
             "claude",
             "--dangerously-skip-permissions",
+            "--strict-mcp-config",
             "--output-format",
             "stream-json",
             "--verbose",
@@ -84,7 +88,7 @@ AGENTS: dict[str, Agent] = {
         skills_dir=".claude/skills",
         context_file="CLAUDE.md",
         mixin_kit="kits/agent-claude",
-        tui=("claude", "--dangerously-skip-permissions"),
+        tui=("claude", "--dangerously-skip-permissions", "--strict-mcp-config"),
         tui_model_flag="--model",
         interactive_login_note=(
             "Claude Code can also sign in with a subscription through /login inside the sandbox. "
@@ -358,7 +362,9 @@ def create(
     ``workload`` is a built-in agent name or an explicit kit path (``./kit``).
     ``extra_workspaces`` entries use ``PATH[:TARGET][:ro]``.
     """
-    argv = [SBX, "create", "--name", name, "--no-progress", "--skills", "off"]
+    # --static-mcp none: no connector of the user's account in any sandbox
+    # (docs/security/agent-network.md).
+    argv = [SBX, "create", "--name", name, "--no-progress", "--skills", "off", "--static-mcp", "none"]
     for kit in kits or []:
         argv += ["--kit", kit]  # experimental flag in the CLI reference
     for host in deny_network or []:

@@ -65,7 +65,7 @@ def steps(agent: sbx.Agent, sandbox: str, workspace: str, bridge: str, transcrip
         f"--cwd={workspace}",
         f"--transcript={transcript}",
         "--",
-        *sbx.exec_(sandbox, list(agent.acp), workdir=workspace, interactive=True),
+        *sbx.exec_(sandbox, list(agent.acp), workdir=workspace, env=sbx.AGENT_ENV, interactive=True),
     ]
     out.append(("probe", probe, 300))
     return out
