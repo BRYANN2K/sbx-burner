@@ -1,0 +1,207 @@
+{
+ "about": "Recorded from sbx 0.54.0 on 2026-12-21: `sbx policy ls <name> --json` just after `sbx create`, global policy deny-all.",
+ "rules": {
+  "claude": [
+   {
+    "id": "default-fs-read-allow-all",
+    "name": "default-fs-read-allow-all",
+    "policy_id": "local-policy",
+    "scope": "global",
+    "applies_to": "all",
+    "resource_type": "filesystem:read",
+    "decision": "allow",
+    "resources": [
+     "**"
+    ],
+    "origin": "local",
+    "layer": "local",
+    "status": "active",
+    "editable": false,
+    "provenance": {
+     "created_via": "default"
+    },
+    "actions": [
+     "fs:mount:read"
+    ]
+   },
+   {
+    "id": "default-fs-write-allow-all",
+    "name": "default-fs-write-allow-all",
+    "policy_id": "local-policy",
+    "scope": "global",
+    "applies_to": "all",
+    "resource_type": "filesystem:write",
+    "decision": "allow",
+    "resources": [
+     "**"
+    ],
+    "origin": "local",
+    "layer": "local",
+    "status": "active",
+    "editable": false,
+    "provenance": {
+     "created_via": "default"
+    },
+    "actions": [
+     "fs:mount:read",
+     "fs:mount:write"
+    ]
+   },
+   {
+    "id": "a5bb548f-0d4d-4200-9ecb-96009fb76e5e",
+    "name": "kit:SANDBOX",
+    "policy_id": "e082320d-ff0a-4e9b-83f0-5505e7eb1f16",
+    "scope": "sandbox:SANDBOX",
+    "applies_to": "sandbox:SANDBOX",
+    "resource_type": "network",
+    "decision": "allow",
+    "resources": [
+     "api.anthropic.com:443",
+     "platform.claude.com:443",
+     "downloads.claude.ai:443",
+     "claude.com:443",
+     "mcp-proxy.anthropic.com:443",
+     "bridge.claudeusercontent.com:443",
+     "deb.debian.org:80",
+     "dhi.io:80"
+    ],
+    "origin": "scoped",
+    "layer": "local",
+    "status": "active",
+    "editable": false,
+    "sandbox_id": "SANDBOX",
+    "provenance": {
+     "created_via": "provisioned",
+     "source": "sandboxes"
+    },
+    "actions": [
+     "net:connect:tcp"
+    ]
+   },
+   {
+    "id": "default-deny-all",
+    "name": "default-deny-all",
+    "policy_name": "default-deny-all",
+    "scope": "global",
+    "applies_to": "all",
+    "resource_type": "network",
+    "decision": "deny",
+    "resources": [
+     "**"
+    ],
+    "origin": "local",
+    "layer": "local",
+    "status": "active",
+    "reason": "Implicit fallback when no applicable policy decides the request.",
+    "editable": false,
+    "actions": [
+     "net:connect:tcp",
+     "net:connect:udp"
+    ]
+   }
+  ],
+  "codex": [
+   {
+    "id": "default-fs-read-allow-all",
+    "name": "default-fs-read-allow-all",
+    "policy_id": "local-policy",
+    "scope": "global",
+    "applies_to": "all",
+    "resource_type": "filesystem:read",
+    "decision": "allow",
+    "resources": [
+     "**"
+    ],
+    "origin": "local",
+    "layer": "local",
+    "status": "active",
+    "editable": false,
+    "provenance": {
+     "created_via": "default"
+    },
+    "actions": [
+     "fs:mount:read"
+    ]
+   },
+   {
+    "id": "default-fs-write-allow-all",
+    "name": "default-fs-write-allow-all",
+    "policy_id": "local-policy",
+    "scope": "global",
+    "applies_to": "all",
+    "resource_type": "filesystem:write",
+    "decision": "allow",
+    "resources": [
+     "**"
+    ],
+    "origin": "local",
+    "layer": "local",
+    "status": "active",
+    "editable": false,
+    "provenance": {
+     "created_via": "default"
+    },
+    "actions": [
+     "fs:mount:read",
+     "fs:mount:write"
+    ]
+   },
+   {
+    "id": "ad7b244d-c1bf-4f7d-8723-07c082501f4f",
+    "name": "kit:SANDBOX",
+    "policy_id": "ca750926-98f8-465d-91eb-1d3df02bcad1",
+    "scope": "sandbox:SANDBOX",
+    "applies_to": "sandbox:SANDBOX",
+    "resource_type": "network",
+    "decision": "allow",
+    "resources": [
+     "api.openai.com:443",
+     "openai.com:443",
+     "auth.openai.com:443",
+     "chatgpt.com:443",
+     "files.openai.com:443",
+     "releases.openai.com:443",
+     "api.github.com:443",
+     "github.com:443",
+     "release-assets.githubusercontent.com:443",
+     "codeload.github.com:443",
+     "deb.debian.org:80",
+     "dhi.io:80"
+    ],
+    "origin": "scoped",
+    "layer": "local",
+    "status": "active",
+    "editable": false,
+    "sandbox_id": "SANDBOX",
+    "provenance": {
+     "created_via": "provisioned",
+     "source": "sandboxes"
+    },
+    "actions": [
+     "net:connect:tcp"
+    ]
+   },
+   {
+    "id": "default-deny-all",
+    "name": "default-deny-all",
+    "policy_name": "default-deny-all",
+    "scope": "global",
+    "applies_to": "all",
+    "resource_type": "network",
+    "decision": "deny",
+    "resources": [
+     "**"
+    ],
+    "origin": "local",
+    "layer": "local",
+    "status": "active",
+    "reason": "Implicit fallback when no applicable policy decides the request.",
+    "editable": false,
+    "actions": [
+     "net:connect:tcp",
+     "net:connect:udp"
+    ]
+   }
+  ]
+ }
+}

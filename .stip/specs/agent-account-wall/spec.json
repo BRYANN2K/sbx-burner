@@ -1,0 +1,35 @@
+{
+  "id": "agent-account-wall",
+  "title": "close the user's account to the sandboxed agent",
+  "type": "fix",
+  "scope": "runner",
+  "breaking": "",
+  "acceptance": "python3 -m unittest discover -s {dir} -p '*_test.py' -v",
+  "depends_on": [],
+  "files": [
+    "lab/**",
+    "SECURITY.md",
+    "docs/security/**",
+    "docs/scope-and-safety.md",
+    "docs/recipe-format.md",
+    "tests/**"
+  ],
+  "docs": [
+    "docs/security/agent-network.md",
+    "docs/scope-and-safety.md",
+    "SECURITY.md"
+  ],
+  "risk": "high",
+  "max_attempts": 6,
+  "max_cost_usd": 10.0,
+  "questions": [],
+  "try": {
+    "command": "python3 -m unittest discover -s tests/acceptance/agent-account-wall -p '*_test.py' -v",
+    "scenarios": [
+      "burner run dev/agent-dev on a small repository, with claude then with codex: both finish; logs/agent.log shows no mcp server; report.json lists the closed hosts and the open paths.",
+      "Failure path: in a kept sandbox (--keep), curl https://api.anthropic.com/api/oauth/profile answers 403, and so does https://chatgpt.com/backend-api/me with codex.",
+      "burner run --acp with claude still works."
+    ]
+  },
+  "max_diff_lines": 1200
+}
