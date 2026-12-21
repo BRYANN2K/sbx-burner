@@ -11,7 +11,15 @@ def _result(cost) -> str:
 
 
 def _evidence(**over):
-    base = {"schema_version": "1", "recipe": "dev/agent-dev", "summary": "s", "tools_run": [], "findings": [], "hypotheses": [], "artifacts": []}
+    base = {
+        "schema_version": "1",
+        "recipe": "dev/agent-dev",
+        "summary": "s",
+        "tools_run": [],
+        "findings": [],
+        "hypotheses": [],
+        "artifacts": [],
+    }
     base.update(over)
     return base
 
@@ -32,7 +40,7 @@ def test_other_lines_are_not_result_lines():
 def test_an_unusable_cost_is_unknown():
     read = agent_stream.cost_reader("claude")
     for raw in ('"0.5"', "-1", "NaN", "Infinity", "true", "null", "[1]"):
-        assert read('{"type":"result","total_cost_usd":%s}' % raw) == (True, None), raw
+        assert read('{"type":"result","total_cost_usd":' + raw + "}") == (True, None), raw
     assert read('{"type":"result"}') == (True, None)
 
 
