@@ -63,7 +63,9 @@ agent works on a copy, `work/`, with the git history.
   baseline commit, with its `git status` saved to
   `evidence/artifacts/status-before.txt`. A plain folder, or a git worktree
   whose `.git` points outside the folder, becomes a new repository with one
-  baseline commit.
+  baseline commit; files your repository tracks although `.gitignore` names
+  them are in it. A submodule with uncommitted work stops the run before
+  the agent: commit or stash it first.
 - For a target with a `package.json` at its root, Node.js is installed when
   the sandbox has none or an older one: the latest release of the major in
   `engines.node`, 22 without it, from nodejs.org, checked against its
@@ -71,12 +73,16 @@ agent works on a copy, `work/`, with the git history.
 - Its npm dependencies are installed in `work/node_modules`: `npm ci` with
   a `package-lock.json`, `npm install --no-package-lock` without one.
   `node_modules` is ignored through `work/.git/info/exclude` and is never
-  in the patch.
+  in the patch; a `node_modules` folder of your machine is not used, unless
+  your repository tracks it. For a pnpm or yarn project (`pnpm-lock.yaml`
+  or `yarn.lock`, no `package-lock.json`) Node.js is installed but the
+  dependencies are not.
 - `registry.npmjs.org:443` and `nodejs.org:443` are open for that step only
-  and closed before the agent starts. They are opened for a folder with a
-  `package.json`, and for every `--target-repo` (its content is only known
-  after the clone); never for a folder without one.
-- When the install fails, the run stops there and no task is attempted.
+  and closed before the agent starts. They are opened for a target with a
+  `package.json` at its root, folder or `--target-repo`; never for a target
+  without one.
+- When the install fails (a private registry, a `package.json` that cannot
+  be read), the run stops there and no task is attempted.
 
 Apply the result on a clean checkout of the commit the target was at:
 
