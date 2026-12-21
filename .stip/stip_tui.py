@@ -183,6 +183,7 @@ def spec_view(s, engine, st: dict, waiting: dict, now: float) -> dict:
         "acceptance_tail": ((last.get("acceptance") or {}).get("tail") or "") if last else "",
         "notes_path": str(notes) if notes.is_file() else None, "evidence": evidence_view(last),
         "try": spec_try(s, engine, sid, st), "history": (st.get("history") or [])[-20:], "ci": ci,
+        "qa": [q for q in st.get("qa") or [] if isinstance(q, dict)],  # the QA recipes' results, [] without QA
         **engine.review_view(s, sid, status),
     }
 
@@ -290,6 +291,15 @@ def stale_approval(s, st: dict) -> dict:
     return st
 
 
+def sandbox_recipe(s) -> str | None:
+    """The burner recipe the builders run in, or None. A malformed value is shown as written:
+    `run` refuses it, and the monitor must keep showing what it can."""
+    try:
+        return s.builder_sandbox()
+    except Exception:  # noqa: BLE001
+        return str(s.cfg.get("builder_sandbox"))
+
+
 def build_model(s, engine) -> dict:
     now = time.time()
     states = [stale_approval(s, st) for st in s.all_states() if st.get("id")]
@@ -312,6 +322,7 @@ def build_model(s, engine) -> dict:
     pending = drafts(s, engine, {st["id"]: st for st in states})
     return {
         "project": s.root.name, "root": str(s.root), "base": s.base, "run": run_state(s), "specs": specs,
+        "builder_sandbox": sandbox_recipe(s),
         "drafts": pending, "needs_you": needs_you(specs, pending),
         "progress": passing / total if total else 0.0, "passing": passing, "total": total,
         "merged_progress": merged_crit / total if total else 0.0,
