@@ -13,10 +13,13 @@ import datetime as _dt
 import json
 import secrets as _secrets
 import shlex
+import signal
 import subprocess
 import sys
+import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -32,6 +35,11 @@ DEFAULT_TIMEOUT_MIN = 30
 OUTPUT_TAIL_LINES = 200
 # Exit code recorded for a command stopped at the timeout (as timeout(1) does).
 EXIT_TIMEOUT = 124
+
+# Signals that end the run like Ctrl-C does: the sandbox is removed before burner exits.
+STOP_SIGNALS = tuple(getattr(signal, n) for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n))
+# How long the check that the sandbox still answers may take, in seconds.
+ALIVE_TIMEOUT = 60
 
 # Runs the command: (argv, timeout in seconds, file for stdout+stderr) -> (exit code, timed out).
 RunCommand = Callable[[list[str], "int | None", Path], "tuple[int, bool]"]
@@ -185,6 +193,55 @@ def plan_json(plan: ExecPlan) -> dict[str, Any]:
     }
 
 
+class Stopped(Exception):
+    """burner received a signal that asks it to stop (SIGTERM, SIGHUP)."""
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(signal.Signals(signum).name)
+        self.signum = signum
+
+
+@contextmanager
+def stop_signals_raise() -> Iterator[None]:
+    """Turn SIGTERM and SIGHUP into ``Stopped`` so that ``finally`` blocks run.
+
+    Their default action kills the process on the spot and would leave the
+    sandbox behind. Handlers belong to the main thread: elsewhere this does nothing.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def stop(signum: int, _frame: Any) -> None:
+        raise Stopped(signum)
+
+    previous = {sig: signal.signal(sig, stop) for sig in STOP_SIGNALS}
+    try:
+        yield
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
+@contextmanager
+def signals_ignored() -> Iterator[None]:
+    """Ignore Ctrl-C, SIGTERM and SIGHUP while the sandbox is removed.
+
+    A second signal must not stop the removal half-way. An ignored signal stays
+    ignored in the ``sbx rm`` child, so a Ctrl-C sent to the whole terminal
+    group does not kill it either. The removal has its own timeout.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = {sig: signal.signal(sig, signal.SIG_IGN) for sig in (signal.SIGINT, *STOP_SIGNALS)}
+    try:
+        yield
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
 def run_command(argv: list[str], timeout: int | None, out_path: Path) -> tuple[int, bool]:
     """Run the command with stdout and stderr in one file; stop it at the timeout."""
     with out_path.open("wb") as out:
@@ -253,6 +310,16 @@ def execute_plan(
             log(f"    the command could not be started: {exc}")
             return None
         seconds = round(time.monotonic() - started, 3)
+        if rc != 0 and not timed_out:
+            # `sbx exec` exits with the command's code, but also non-zero when it
+            # could not reach the sandbox. Ask the sandbox: when it no longer
+            # answers, the code is sbx's own and the command did not run.
+            alive_rc, detail = call("exec-check", sbx.exec_(plan.sandbox, ["true"]), ALIVE_TIMEOUT)
+            if alive_rc != 0:
+                log(f"    sbx exec failed (exit {rc}) and the sandbox no longer answers: the command did not run; see {log_path}")
+                if detail:
+                    log(detail)
+                return None
         try:
             output = safe(log_path.read_text(encoding="utf-8", errors="replace"))
         except OSError:
@@ -281,27 +348,33 @@ def execute_plan(
 
     # True only once `sbx create` succeeded: the sandbox is then this run's to remove.
     created = False
+    current = ""
     result: dict[str, Any] | None = None
-    try:
-        for step in plan.steps:
-            if step.name == "exec":
-                result = run_exec(step)
-                continue
-            log(f"==> {step.name}: {step.why}")
-            rc, detail = call(step.name, step.argv, step.timeout)
-            if rc != 0:
-                log(f"    failed (exit {rc}); see {run_dir / 'logs'}")
-                if detail:
-                    log(detail)
-                return runner.EXIT_RUN_FAILED, None
-            if step.name == "create":
-                created = True
-    except KeyboardInterrupt:
-        log("interrupted")
-        return runner.EXIT_RUN_FAILED, None
-    finally:
-        if created:
-            remove()
+    with stop_signals_raise():
+        try:
+            for step in plan.steps:
+                current = step.name
+                if step.name == "exec":
+                    result = run_exec(step)
+                    continue
+                log(f"==> {step.name}: {step.why}")
+                rc, detail = call(step.name, step.argv, step.timeout)
+                if rc != 0:
+                    log(f"    failed (exit {rc}); see {run_dir / 'logs'}")
+                    if detail:
+                        log(detail)
+                    return runner.EXIT_RUN_FAILED, None
+                if step.name == "create":
+                    created = True
+        except (KeyboardInterrupt, Stopped) as exc:
+            log("interrupted" if isinstance(exc, KeyboardInterrupt) else f"stopped by {exc}")
+            # Stopped in the middle of `sbx create`: the sandbox may exist already.
+            created = created or current == "create"
+            return runner.EXIT_RUN_FAILED, None
+        finally:
+            if created:
+                with signals_ignored():
+                    remove()
     if result is None:
         return runner.EXIT_RUN_FAILED, None
     return runner.EXIT_OK, result

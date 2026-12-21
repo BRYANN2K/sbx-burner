@@ -2,8 +2,13 @@
 
 import datetime as dt
 import json
+import os
+import signal
 import subprocess
 import sys
+import textwrap
+import time
+from pathlib import Path
 
 import pytest
 
@@ -100,7 +105,8 @@ def test_the_exit_code_comes_back_and_the_sandbox_is_removed(tmp_path):
     output = "".join(f"line {i}\n" for i in range(300))
     code, result = exec_mod.execute_plan(plan, _fake(None, calls), _command(3, output, calls), lines.append)
     assert code == runner.EXIT_OK
-    assert calls == [s.argv for s in plan.steps] + [plan.stop]
+    check = ["sbx", "exec", plan.sandbox, "--", "true"]
+    assert calls == [s.argv for s in plan.steps] + [check, plan.stop]
     assert result["schema_version"] == "1" and result["command"] == "sh test.sh"
     assert result["exit_code"] == 3 and result["timed_out"] is False and isinstance(result["seconds"], float)
     tail = result["output_tail"].splitlines()
@@ -161,6 +167,105 @@ def test_a_command_that_cannot_start_is_a_failed_run(tmp_path):
     code, result = exec_mod.execute_plan(plan, _fake(None, calls), run_command, lines.append)
     assert code == runner.EXIT_RUN_FAILED and result is None and calls[-1] == plan.stop
     assert not (plan.run_dir / "exec.json").exists()
+
+
+def test_a_failing_sbx_exec_is_a_failed_run_not_the_commands_exit_code(tmp_path):
+    plan = _plan(tmp_path, _app(tmp_path))
+    calls, lines = [], []
+    # The sandbox is gone: `sbx exec` fails for the command and for the check after it.
+    execute = _fake(f"sbx exec {plan.sandbox} -- true", calls)
+    code, result = exec_mod.execute_plan(plan, execute, _command(1, "Error: no such sandbox\n", calls), lines.append)
+    assert code == runner.EXIT_RUN_FAILED and result is None
+    assert not (plan.run_dir / "exec.json").exists()
+    assert "no such sandbox" in (plan.run_dir / "exec.log").read_text()
+    assert calls[-1] == plan.stop
+    assert "the command did not run" in "\n".join(lines)
+
+
+def test_a_command_that_exits_zero_needs_no_check(tmp_path):
+    plan = _plan(tmp_path, _app(tmp_path))
+    calls = []
+    code, result = exec_mod.execute_plan(plan, _fake(None, calls), _command(0, "ok\n", calls), lambda _: None)
+    assert code == runner.EXIT_OK and result["exit_code"] == 0
+    assert calls == [s.argv for s in plan.steps] + [plan.stop]
+
+
+@pytest.mark.parametrize("signame", ["SIGTERM", "SIGHUP"])
+def test_a_stop_signal_removes_the_sandbox(tmp_path, signame):
+    plan = _plan(tmp_path, _app(tmp_path))
+    calls, lines = [], []
+
+    def run_command(argv, timeout, out_path):
+        os.kill(os.getpid(), getattr(signal, signame))
+        time.sleep(5)  # the handler raises here, as it would in a real wait
+        raise AssertionError("the signal did not interrupt the command")
+
+    before = signal.getsignal(signal.SIGTERM)
+    code, result = exec_mod.execute_plan(plan, _fake(None, calls), run_command, lines.append)
+    assert code == runner.EXIT_RUN_FAILED and result is None and calls[-1] == plan.stop
+    assert f"stopped by {signame}" in lines
+    assert signal.getsignal(signal.SIGTERM) is before, "the handlers are restored"
+
+
+def test_a_stop_signal_during_create_still_removes_the_sandbox(tmp_path):
+    plan = _plan(tmp_path, _app(tmp_path))
+    calls = []
+
+    def execute(argv, timeout):
+        calls.append(argv)
+        if argv[:2] == ["sbx", "create"]:
+            raise exec_mod.Stopped(signal.SIGTERM)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    code, _ = exec_mod.execute_plan(plan, execute, _command(0, "", calls), lambda _: None)
+    assert code == runner.EXIT_RUN_FAILED and calls[-1] == plan.stop
+
+
+def test_sigterm_on_the_real_process_removes_the_sandbox(tmp_path):
+    """End to end: `python -m lab exec` with a fake sbx whose command hangs, then SIGTERM."""
+    app = _app(tmp_path)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "sbx.jsonl"
+    started = tmp_path / "started"
+    fake = bin_dir / "sbx"
+    fake.write_text(
+        textwrap.dedent(
+            """\
+            #!/usr/bin/env python3
+            import json, os, sys, time
+            args = sys.argv[1:]
+            with open(os.environ["FAKE_SBX_LOG"], "a") as f:
+                f.write(json.dumps(args) + "\\n")
+            if "hang-here" in " ".join(args):
+                open(os.environ["FAKE_SBX_STARTED"], "w").close()
+                time.sleep(60)
+            if args[:2] == ["secret", "ls"]:
+                sys.exit(1)
+            """
+        )
+    )
+    fake.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "FAKE_SBX_LOG": str(log), "FAKE_SBX_STARTED": str(started)}
+    root = Path(exec_mod.__file__).resolve().parents[1]
+    argv = [sys.executable, "-m", "lab", "exec", str(app), "--cmd", "hang-here", "--runs-dir", str(tmp_path / "runs")]
+    proc = subprocess.Popen(argv, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        deadline = time.monotonic() + 60
+        while not started.exists() and proc.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert started.exists(), "the command never started"
+        proc.send_signal(signal.SIGTERM)
+        _, err = proc.communicate(timeout=60)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    assert proc.returncode == runner.EXIT_RUN_FAILED, err
+    sent = [json.loads(x) for x in log.read_text().splitlines()]
+    create = next(c for c in sent if c[:1] == ["create"])
+    assert ["rm", "--force", create[create.index("--name") + 1]] in [c[:3] for c in sent]
+    assert not list((tmp_path / "runs").rglob("exec.json"))
 
 
 def test_failed_removal_is_reported_with_the_stop_command(tmp_path):
