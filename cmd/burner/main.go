@@ -64,6 +64,9 @@ Usage:
   burner preview APP [flags]  start an app (folder or SRC[@REF]) in a sandbox, published on 127.0.0.1 only
       --host-port N --app-install CMD --app-cmd CMD --app-port N --app-health PATH --app-env FILE
       --with-submodules --runs-dir DIR --dry-run --json      stop it: sbx rm --force <sandbox>
+  burner exec APP --cmd CMD [flags]  run one command in a sandbox on a copy of the folder APP, with no agent
+      --app-install CMD --app-env FILE --timeout-min N --runs-dir DIR --dry-run --json
+      exits 0 when the command ran: its own exit code is in exec.json; the sandbox is always removed
   burner new <category>/<name>
   burner lint [recipe...]     check recipes against the contract
   burner agents [--json]      the agents the runner can launch
@@ -116,7 +119,7 @@ Global:
 // needsCatalog lists the commands that read the recipe catalog.
 func needsCatalog(cmd string) bool {
 	switch cmd {
-	case "list", "show", "run", "preview", "new", "series", "setup", "approve", "mcp", "doctor", "lint", "eval", "scope", "agents":
+	case "list", "show", "run", "preview", "exec", "new", "series", "setup", "approve", "mcp", "doctor", "lint", "eval", "scope", "agents":
 		return true
 	}
 	return false
@@ -212,6 +215,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cmdRun(ctx, catalogFlag, rest, stderr)
 	case "preview":
 		return cmdPreview(ctx, catalogFlag, rest, stderr)
+	case "exec":
+		return cmdExec(ctx, catalogFlag, rest, stderr)
 	case "new":
 		return cmdNew(catalogFlag, rest, stdout, stderr)
 	case "answer":
@@ -767,6 +772,17 @@ func absPaths(cmd string, args []string) []string {
 // cmdPreview forwards `burner preview APP` to the runner (`lab preview`),
 // which owns every check: the plan, the 127.0.0.1-only publish, the exit codes.
 func cmdPreview(ctx context.Context, catalogFlag string, args []string, stderr io.Writer) int {
+	return forwardApp(ctx, catalogFlag, "preview", args, stderr)
+}
+
+// cmdExec forwards `burner exec APP --cmd CMD` to the runner (`lab exec`),
+// which owns every check: the plan, the removal of the sandbox, the exit codes.
+func cmdExec(ctx context.Context, catalogFlag string, args []string, stderr io.Writer) int {
+	return forwardApp(ctx, catalogFlag, "exec", args, stderr)
+}
+
+// forwardApp runs an APP command of the runner with the user's paths made absolute.
+func forwardApp(ctx context.Context, catalogFlag, command string, args []string, stderr io.Writer) int {
 	root, err := catalog.FindRoot(catalogFlag)
 	if err != nil {
 		return fail(stderr, exitNotReady, err)
@@ -775,14 +791,14 @@ func cmdPreview(ctx context.Context, catalogFlag string, args []string, stderr i
 	if err != nil {
 		return fail(stderr, exitFailed, err)
 	}
-	code, err := engine.Exec(ctx, root, append([]string{"preview"}, previewArgs(cwd, args)...))
+	code, err := engine.Exec(ctx, root, append([]string{command}, previewArgs(cwd, args)...))
 	if err != nil {
 		return fail(stderr, exitFailed, err)
 	}
 	return code
 }
 
-// previewArgs makes the paths of a preview relative to cwd absolute, since
+// previewArgs makes the paths of a preview or an exec relative to cwd absolute, since
 // the engine runs in the catalog root: the APP folder, --app-env and
 // --runs-dir (default: ./runs where the user is). A remote APP (SRC[@REF])
 // and every other value pass through unchanged.
@@ -793,7 +809,7 @@ func previewArgs(cwd string, args []string) []string {
 		}
 		return filepath.Join(cwd, p)
 	}
-	valueFlags := map[string]bool{"--app-install": true, "--app-cmd": true, "--app-port": true, "--app-health": true, "--host-port": true}
+	valueFlags := map[string]bool{"--app-install": true, "--app-cmd": true, "--app-port": true, "--app-health": true, "--host-port": true, "--cmd": true, "--timeout-min": true}
 	pathFlags := map[string]bool{"--app-env": true, "--runs-dir": true}
 	out := make([]string, 0, len(args)+2)
 	runsDir, appSeen := false, false

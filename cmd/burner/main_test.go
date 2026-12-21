@@ -97,3 +97,23 @@ func TestHelpListsPreview(t *testing.T) {
 		t.Fatalf("help (exit %d) does not list preview", code)
 	}
 }
+
+func TestExecArgsResolvePathsFromTheUsersFolder(t *testing.T) {
+	cwd := t.TempDir()
+	if err := os.Mkdir(filepath.Join(cwd, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// The value of --cmd is never taken for APP, even when it names a folder.
+	got := previewArgs(cwd, []string{"--cmd", "app", "app", "--timeout-min", "5", "--app-env", ".env.test", "--json"})
+	want := []string{"--cmd", "app", filepath.Join(cwd, "app"), "--timeout-min", "5", "--app-env", filepath.Join(cwd, ".env.test"), "--json", "--runs-dir", filepath.Join(cwd, "runs")}
+	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestHelpListsExec(t *testing.T) {
+	var out bytes.Buffer
+	if code := run(context.Background(), []string{"help"}, &out, &out); code != exitOK || !strings.Contains(out.String(), "burner exec APP --cmd CMD") {
+		t.Fatalf("help (exit %d) does not list exec", code)
+	}
+}
