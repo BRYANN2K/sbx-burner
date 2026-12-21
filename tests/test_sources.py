@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -455,3 +456,136 @@ def test_copy_app_caps_total_size(tmp_path, monkeypatch):
     monkeypatch.setattr(sources, "APP_COPY_MAX_BYTES", 1024)
     with pytest.raises(sources.SourceError, match="MiB to copy"):
         sources.copy_app(src, tmp_path / "dst")
+
+
+def _node_app(tmp_path, pkg: dict, **files) -> Path:
+    src = tmp_path / "node-src"
+    src.mkdir()
+    (src / "package.json").write_text(json.dumps(pkg))
+    for name, text in files.items():
+        (src / name).write_text(text)
+    work = tmp_path / "node-work"
+    sources.prepare_app(src, work, install=None, cmd="node server.js", port=3000, health=None, env_file=None)
+    return work
+
+
+def test_node_major_reads_the_first_number_of_engines_node(tmp_path):
+    cases = [({"engines": {"node": ">=22"}}, 22), ({"engines": {"node": "^20.11"}}, 20), ({"engines": {"node": "18.x || 20"}}, 18)]
+    cases += [({}, 22), ({"engines": {"node": "*"}}, 22), ({"engines": "22"}, 22), ({"engines": {"node": 20}}, 22)]
+    # nodejs.org has no latest-v0.x: a range that starts at 0.x is met by the default major.
+    cases += [({"engines": {"node": ">= 0.10.0"}}, 22), ({"engines": {"node": ">=0.8"}}, 22), ({"engines": {"node": "0"}}, 22)]
+    for i, (pkg, major) in enumerate(cases):
+        d = tmp_path / f"a{i}"
+        d.mkdir()
+        (d / "package.json").write_text(json.dumps(pkg))
+        assert sources.node_major(d) == major, pkg
+    (tmp_path / "bad").mkdir()
+    (tmp_path / "bad" / "package.json").write_text("{not json")
+    assert sources.node_major(tmp_path / "bad") == 22
+    assert sources.node_major(tmp_path / "missing") == 22
+
+
+def test_npm_install_script_gets_node_first(tmp_path):
+    work = _node_app(tmp_path, {"name": "t", "engines": {"node": "^20.11"}})
+    install = (work / ".lab" / "app-install.sh").read_text()
+    tool = (work / ".lab" / "node-toolchain.sh").read_text()
+    assert (
+        install.index("bash .lab/node-toolchain.sh")
+        < install.index(".lab/toolchain/bin")
+        < install.index("cd app")
+        < install.index("npm install")
+    )
+    assert "corepack" not in install
+    assert "https://nodejs.org/dist/latest-v20.x" in tool and "SHASUMS256.txt" in tool
+    assert "node --version" in tool and "uname -m" in tool
+    assert "tar -xzf" in tool and r"\.tar\.gz" in tool and ".tar.xz" not in tool
+    start = (work / ".lab" / "app-start.sh").read_text()
+    assert start.index(".lab/toolchain/bin") < start.index("cd app")
+    assert subprocess.run(["bash", "-n", str(work / ".lab" / "node-toolchain.sh")]).returncode == 0
+    assert subprocess.run(["bash", "-n", str(work / ".lab" / "app-install.sh")]).returncode == 0
+
+
+def test_pnpm_app_gets_pnpm_from_corepack_before_the_install(tmp_path):
+    work = _node_app(tmp_path, {"name": "t"}, **{"pnpm-lock.yaml": ""})
+    install = (work / ".lab" / "app-install.sh").read_text()
+    assert install.index("node-toolchain.sh") < install.index("corepack enable") < install.index("pnpm install")
+
+
+def test_pnpm_app_installs_corepack_when_node_ships_none(tmp_path):
+    # Node.js 25 and later ship no corepack: it then comes from the npm registry.
+    work = _node_app(tmp_path, {"name": "t", "engines": {"node": ">=25"}}, **{"pnpm-lock.yaml": ""})
+    install = (work / ".lab" / "app-install.sh").read_text()
+    assert "command -v corepack" in install
+    assert install.index("command -v corepack") < install.index("npm install") < install.index("corepack enable")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "calls.log"
+    # A fake npm that "installs" a fake corepack into the --prefix it is given.
+    (bin_dir / "npm").write_text(
+        "#!/bin/bash\n"
+        f'echo "npm $*" >> {shlex.quote(str(log))}\n'
+        'prefix=""; while [ $# -gt 0 ]; do [ "$1" = --prefix ] && prefix="$2"; shift; done\n'
+        '[ -n "$prefix" ] || exit 0\n'
+        'mkdir -p "$prefix/bin"\n'
+        f'printf \'#!/bin/bash\\necho "corepack $*" >> %s\\n\' {shlex.quote(str(log))} > "$prefix/bin/corepack"\n'
+        'chmod +x "$prefix/bin/corepack"\n'
+    )
+    (bin_dir / "npm").chmod(0o755)
+    pnpm = install[install.index("if ! command -v pnpm") : install.index("cd app")]
+    script = tmp_path / "pnpm.sh"
+    script.write_text('set -euo pipefail\nexport PATH="$PWD/.lab/toolchain/bin:$PATH"\n' + pnpm)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    done = subprocess.run(["/bin/bash", str(script)], cwd=ws, env={"PATH": f"{bin_dir}:/usr/bin:/bin"}, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    calls = log.read_text().splitlines()
+    assert calls[0].startswith("npm install") and "corepack" in calls[0] and ".lab/toolchain" in calls[0]
+    assert calls[1].startswith("corepack enable") and calls[1].endswith("pnpm")
+
+
+def test_node_toolchain_never_takes_a_missing_node_for_one_that_is_recent_enough(tmp_path):
+    # With major 0, a missing node counted as version 0 used to pass for "nothing to download".
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "curl").write_text("#!/bin/bash\nexit 22\n")
+    (bin_dir / "curl").chmod(0o755)
+    script = tmp_path / "node-toolchain.sh"
+    script.write_text(sources.NODE_TOOLCHAIN_SH.replace("__MAJOR__", "0"))
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    done = subprocess.run(["/bin/bash", str(script)], cwd=ws, env={"PATH": f"{bin_dir}:/usr/bin:/bin"}, capture_output=True, text=True)
+    assert done.returncode != 0
+    assert "nothing to download" not in done.stdout
+    assert "node download failed" in done.stderr
+
+
+def test_other_stacks_get_no_node_toolchain(tmp_path):
+    src = tmp_path / "py"
+    src.mkdir()
+    (src / "requirements.txt").write_text("flask\n")
+    work = tmp_path / "work"
+    sources.prepare_app(src, work, install=None, cmd=None, port=None, health=None, env_file=None)
+    assert not (work / ".lab" / "node-toolchain.sh").exists()
+    assert "toolchain" not in (work / ".lab" / "app-install.sh").read_text()
+    assert "nodejs.org:443" not in sources.ecosystem_hosts("pypi")
+    assert "nodejs.org:443" in sources.ecosystem_hosts("npm")
+
+
+def test_node_toolchain_keeps_a_recent_enough_node(tmp_path):
+    work = _node_app(tmp_path, {"name": "t", "engines": {"node": ">=20"}})
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    (fake / "node").write_text("#!/bin/sh\necho v22.3.0\n")
+    (fake / "curl").write_text("#!/bin/sh\necho curl must not run >&2\nexit 9\n")
+    for f in fake.iterdir():
+        f.chmod(0o755)
+    env = {"PATH": f"{fake}:/usr/bin:/bin", "HOME": str(tmp_path)}
+    p = subprocess.run(["bash", ".lab/node-toolchain.sh"], cwd=work, env=env, capture_output=True, text=True)
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert not (work / ".lab" / "toolchain").exists()
+    # An older node is replaced: the download is attempted, and its failure stops the install.
+    (fake / "node").write_text("#!/bin/sh\necho v18.20.0\n")
+    p = subprocess.run(["bash", ".lab/node-toolchain.sh"], cwd=work, env=env, capture_output=True, text=True)
+    assert p.returncode != 0 and "node download failed" in p.stderr
+    p = subprocess.run(["bash", ".lab/app-install.sh"], cwd=work, env=env, capture_output=True, text=True)
+    assert p.returncode != 0 and "node download failed" in p.stderr

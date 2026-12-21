@@ -66,11 +66,24 @@ The plan holds the app steps of a `--target-app` run and nothing else:
 2. `target-app-prepare`: the source is copied into the run workspace. Your folder is never modified.
 3. `create`: `sbx create` with the built-in `shell` workload and `--publish 127.0.0.1:<host-port>:<app-port>`. The sandbox is named `lab-preview-<HHMMSS>`.
 4. `policy-allow-install`: the install hosts of the stack are opened.
-5. `app-install`: the install command runs inside the sandbox.
+5. `app-install`: the install command runs inside the sandbox. For a Node app, Node.js is installed first when it is missing: see [Node.js](#nodejs).
 6. `policy-close:<host>`: every install host is closed again.
 7. `app-start`, then `app-health`: the app starts and the command waits until it answers, up to two minutes.
 
 There is no credential check, no tools step, no agent, no report, no snapshot and no destroy step.
+
+## Node.js
+
+The `shell` workload has no Node.js. For a Node app (a `package.json`, with npm or pnpm), the install step first runs `.lab/node-toolchain.sh` in the sandbox:
+
+- When `node` is missing, or older than the major version the app asks for, the latest release of that major is downloaded from `https://nodejs.org/dist/latest-v<major>.x/` (the linux tarball for the sandbox's CPU, x64 or arm64), checked against `SHASUMS256.txt` and unpacked into `.lab/toolchain/` of the run workspace. Nothing is installed on your machine.
+- The major version is the first number in `engines.node` of `package.json`: `">=22"` gives 22 and `"^20.11"` gives 20. Without `engines.node`, it is 22. It is also 22 when that first number is 0 (`">=0.10"`): any current Node.js meets such a range.
+- A pnpm app gets `pnpm` from corepack. Node.js ships corepack up to version 24; from 25 on it does not, so the install first gets corepack from the npm registry (`npm install --global corepack`, into `.lab/toolchain/`).
+- `nodejs.org:443` is the only host opened for Node.js itself; corepack and pnpm come from the npm registry, which the install opens anyway. It is an install host like the npm registry: open during the install window, closed before the app starts. A remote `APP` opens the install hosts of every stack, `nodejs.org:443` included, because its stack is only known after the clone.
+- `.lab/toolchain/bin` is first on `PATH` for the install and in `.lab/app-start.sh`, so the app starts with that Node.js.
+- When the download fails, the install stops with `node download failed`; when the tarball does not match `SHASUMS256.txt`, with `node checksum mismatch`. The preview then fails at the `app-install` step.
+
+The download is not kept between runs: every preview that needs Node.js downloads it again.
 
 ## What is isolated and what is not
 

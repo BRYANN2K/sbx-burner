@@ -39,7 +39,8 @@ GIT_SAFE_OPTS = (
 GIT_QUIET_ENV = {"GIT_TERMINAL_PROMPT": "0", "GIT_PROTOCOL_FROM_USER": "0"}
 
 ECOSYSTEM_HOSTS: dict[str, list[str]] = {
-    "npm": ["registry.npmjs.org:443"],
+    # nodejs.org: Node.js itself, downloaded by .lab/node-toolchain.sh when the sandbox has none.
+    "npm": ["registry.npmjs.org:443", "nodejs.org:443"],
     "pypi": ["pypi.org:443", "files.pythonhosted.org:443"],
     "go": ["proxy.golang.org:443", "sum.golang.org:443"],
     "rubygems": ["rubygems.org:443", "index.rubygems.org:443"],
@@ -429,18 +430,135 @@ def copy_app(src: Path, dst: Path) -> int:
     return count
 
 
+DEFAULT_NODE_MAJOR = 22
+# Where the sandbox keeps a toolchain it had to download, relative to the workspace.
+TOOLCHAIN_DIR = ".lab/toolchain"
+TOOLCHAIN_BIN = TOOLCHAIN_DIR + "/bin"
+
+# Needs bash, coreutils (sha256sum), curl and tar; runs from the workspace root.
+NODE_TOOLCHAIN_SH = r"""#!/usr/bin/env bash
+# Rendered by the runner: makes sure Node.js __MAJOR__ or newer is there.
+# When node is missing or older, the latest __MAJOR__.x release is downloaded
+# from nodejs.org, checked against SHASUMS256.txt and unpacked into .lab/toolchain/.
+set -euo pipefail
+major=__MAJOR__
+toolchain="$PWD/.lab/toolchain"
+PATH="$toolchain/bin:$PATH"
+
+have=""
+if command -v node >/dev/null 2>&1; then
+  have="$(node --version 2>/dev/null | sed -e 's/^v//' -e 's/\..*$//' || true)"
+fi
+# A missing node, or a version that cannot be read, is never recent enough.
+case "$have" in
+  *[!0-9]*) have="" ;;
+esac
+if [ -n "$have" ] && [ "$have" -ge "$major" ]; then
+  echo "node $(node --version) is there: nothing to download"
+  exit 0
+fi
+
+case "$(uname -m)" in
+  x86_64 | amd64) arch=x64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *)
+    echo "node download failed: no Node.js build for the CPU $(uname -m)" >&2
+    exit 1
+    ;;
+esac
+
+base="https://nodejs.org/dist/latest-v__MAJOR__.x"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+fetch() {
+  curl -fsSL --retry 2 -o "$tmp/$1" "$base/$1" || {
+    echo "node download failed: $base/$1" >&2
+    exit 1
+  }
+}
+
+fetch SHASUMS256.txt
+line="$(grep -E "^[0-9a-f]{64}  node-v[0-9.]+-linux-${arch}\.tar\.gz\$" "$tmp/SHASUMS256.txt" | head -n 1 || true)"
+if [ -z "$line" ]; then
+  echo "node download failed: no linux-${arch} tarball in $base/SHASUMS256.txt" >&2
+  exit 1
+fi
+want="${line%% *}"
+tarball="${line##* }"
+fetch "$tarball"
+got="$(sha256sum "$tmp/$tarball" | cut -d ' ' -f 1)"
+if [ "$got" != "$want" ]; then
+  echo "node checksum mismatch: $tarball has $got, SHASUMS256.txt says $want" >&2
+  exit 1
+fi
+
+rm -rf "$toolchain"
+mkdir -p "$toolchain"
+tar -xzf "$tmp/$tarball" -C "$toolchain" --strip-components=1
+if [ ! -x "$toolchain/bin/node" ]; then
+  echo "node download failed: $tarball holds no bin/node" >&2
+  exit 1
+fi
+echo "node ${tarball%-linux-*} installed in .lab/toolchain"
+"""
+
+# pnpm is not shipped with Node.js: corepack provides it. Node.js ships corepack
+# up to 24; from 25 on it does not, so npm installs it from the registry first.
+PNPM_SH = """if ! command -v pnpm >/dev/null 2>&1; then
+  export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+  mkdir -p "$PWD/.lab/toolchain/bin"
+  if ! command -v corepack >/dev/null 2>&1; then
+    npm install --global --prefix "$PWD/.lab/toolchain" --no-audit --no-fund corepack
+  fi
+  corepack enable --install-directory "$PWD/.lab/toolchain/bin" pnpm
+fi
+"""
+
+
+def node_major(app_dir: Path) -> int:
+    """The Node.js major the app asks for: the first number in ``engines.node``, 22 without it.
+
+    A range that starts at 0 (``>=0.10``) also gives 22: nodejs.org has no
+    ``latest-v0.x``, and any current Node.js meets such a range.
+    """
+    try:
+        data = json.loads((app_dir / "package.json").read_text(encoding="utf-8", errors="replace"))
+    except (OSError, json.JSONDecodeError):
+        return DEFAULT_NODE_MAJOR
+    engines = data.get("engines") if isinstance(data, dict) else None
+    wanted = engines.get("node") if isinstance(engines, dict) else None
+    found = re.search(r"\d+", wanted) if isinstance(wanted, str) else None
+    return (int(found.group()) if found else 0) or DEFAULT_NODE_MAJOR
+
+
 def write_app_scripts(work_dir: Path, stack: dict) -> None:
-    """Render ``.lab/app-install.sh`` and ``.lab/app-start.sh`` for the sandbox."""
+    """Render ``.lab/app-install.sh`` and ``.lab/app-start.sh`` for the sandbox.
+
+    An npm stack also gets ``.lab/node-toolchain.sh``, which the install runs first.
+    """
     lab = work_dir / ".lab"
     lab.mkdir(exist_ok=True)
     install = stack.get("install") or "true"
+    head = "#!/usr/bin/env bash\n# Rendered by the runner from the detected stack.\nset -euo pipefail\n"
+    toolchain = ""
+    if stack.get("ecosystem") == "npm":
+        (lab / "node-toolchain.sh").write_text(NODE_TOOLCHAIN_SH.replace("__MAJOR__", str(node_major(work_dir / "app"))), encoding="utf-8")
+        # The workspace root is the working directory of both scripts.
+        toolchain = f'export PATH="$PWD/{TOOLCHAIN_BIN}:$PATH"\n'
     (lab / "app-install.sh").write_text(
-        "#!/usr/bin/env bash\n# Rendered by the runner from the detected stack.\nset -euo pipefail\ncd app\n" + install + "\n",
+        head
+        + ("bash .lab/node-toolchain.sh\n" + toolchain if toolchain else "")
+        + (PNPM_SH if toolchain and stack.get("manager") == "pnpm" else "")
+        + "cd app\n"
+        + install
+        + "\n",
         encoding="utf-8",
     )
     cmd = stack["cmd"]
     (lab / "app-start.sh").write_text(
-        "#!/usr/bin/env bash\n# Rendered by the runner from the detected stack.\nset -euo pipefail\n"
+        head
+        + toolchain
         + "cd app\n"
         + "if [ -f .env ]; then set -a; . ./.env; set +a; fi\n"
         + f"mkdir -p ../.lab\nnohup bash -c {shlex.quote(cmd)} > ../.lab/app.log 2>&1 & echo $! > ../.lab/app.pid\n"

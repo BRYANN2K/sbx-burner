@@ -62,6 +62,23 @@ def test_plan_holds_the_app_steps_and_one_exec_step(tmp_path):
     assert plan.stop == ["sbx", "rm", "--force", "lab-exec-103000-ab12"]
 
 
+def test_a_node_app_opens_nodejs_org_for_the_install_and_runs_with_the_toolchain_on_path(tmp_path):
+    plan = _plan(tmp_path, _app(tmp_path, **{"package.json": "{}"}), command="node --test")
+    names = [s.name for s in plan.steps]
+    assert "nodejs.org:443" in plan.install_only
+    assert names.index("app-install") < names.index("policy-close:nodejs.org:443") < names.index("exec")
+    step = plan.steps[-1]
+    assert step.argv[-3:-1] == ["sh", "-c"]
+    script = step.argv[-1]
+    assert script.endswith("node --test")
+    assert script.index(f"{plan.workspace}/.lab/toolchain/bin") < script.index("node --test")
+    # Another stack runs its command as given, and nodejs.org stays closed.
+    (tmp_path / "py").mkdir()
+    other = _plan(tmp_path, _app(tmp_path / "py", **{"requirements.txt": ""}))
+    assert other.steps[-1].argv[-3:] == ["sh", "-c", "sh test.sh"]
+    assert "nodejs.org:443" not in other.install_only
+
+
 def test_two_plans_of_the_same_second_do_not_share_a_name(tmp_path):
     app = _app(tmp_path)
     first = exec_mod.build_plan(str(app), "true", runs_dir=tmp_path / "runs", now=NOW)

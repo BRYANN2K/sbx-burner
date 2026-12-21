@@ -50,12 +50,25 @@ The plan reuses the app steps of a preview and adds one step:
 1. `target-app-prepare`, on your machine: the folder is copied into the run workspace, `runs/<run>/workspace/app`. Your folder is never modified, and what the command writes lands in the copy. These folders are not copied: `.git`, `node_modules`, `.venv`, `venv`, `vendor`, `target`, `dist`, `__pycache__`.
 2. `create`: `sbx create` with the built-in `shell` workload and the workspace. The sandbox is named `lab-exec-<HHMMSS>-<4 hex digits>`.
 3. `policy-allow-install`: the install hosts of the detected stack (its package registries) are opened.
-4. `app-install`: the install command runs inside the sandbox.
+4. `app-install`: the install command runs inside the sandbox. For a Node app, Node.js is installed first when it is missing: see [Node.js](#nodejs).
 5. `policy-close:<host>`: every install host is closed again. This is the install window: the registries are reachable during the install and at no other time.
 6. `exec`: `sbx exec ... -- sh -c CMD` runs the command inside the sandbox, in the copy of the folder.
 7. The sandbox is removed with `sbx rm --force <sandbox>`. This always happens once the sandbox was created: when the command fails, when it is stopped at the timeout, when the install fails, when you press Ctrl-C and when burner receives SIGTERM or SIGHUP (a closed terminal, a supervisor that stops it). Signals are ignored while the removal runs, so a second Ctrl-C does not leave the sandbox behind. Only SIGKILL cannot be handled: after one, run `sbx rm --force <sandbox>` yourself.
 
 There is no credential check, no tools step, no agent, no report and no published port.
+
+## Node.js
+
+The `shell` workload has no Node.js. For a Node app (a folder with a `package.json`, npm or pnpm), the install step first runs `.lab/node-toolchain.sh` in the sandbox:
+
+- When `node` is missing, or older than the major version the app asks for, the latest release of that major is downloaded from `https://nodejs.org/dist/latest-v<major>.x/` (the linux tarball for the sandbox's CPU, x64 or arm64), checked against `SHASUMS256.txt` and unpacked into `.lab/toolchain/` of the run workspace. Nothing is installed on your machine.
+- The major version is the first number in `engines.node` of `package.json`: `">=22"` gives 22 and `"^20.11"` gives 20. Without `engines.node`, it is 22. It is also 22 when that first number is 0 (`">=0.10"`): any current Node.js meets such a range.
+- A pnpm app gets `pnpm` from corepack. Node.js ships corepack up to version 24; from 25 on it does not, so the install first gets corepack from the npm registry (`npm install --global corepack`, into `.lab/toolchain/`).
+- `nodejs.org:443` is the only host opened for Node.js itself; corepack and pnpm come from the npm registry, which the install opens anyway. It is an install host like the npm registry: open during the install window, closed before the command runs. For another stack it is never opened.
+- `.lab/toolchain/bin` is first on `PATH` for the install and for the command, so `--cmd "node --test"` and `--cmd "npm test"` find it.
+- When the download fails, the install stops with `node download failed`; when the tarball does not match `SHASUMS256.txt`, with `node checksum mismatch`. Both are install failures: burner exits 4 and the message is in `logs/app-install.log`.
+
+The download is not kept between runs: every run that needs Node.js downloads it again.
 
 ## What is isolated and what is not
 

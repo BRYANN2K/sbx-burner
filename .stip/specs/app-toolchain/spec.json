@@ -1,0 +1,30 @@
+{
+  "id": "app-toolchain",
+  "title": "install Node.js in the sandbox when a Node app needs it",
+  "type": "feat",
+  "scope": "runner",
+  "breaking": "",
+  "acceptance": "python3 -m unittest discover -s {dir} -p '*_test.py' -v",
+  "depends_on": [],
+  "files": [
+    "lab/**",
+    "docs/exec.md",
+    "docs/preview.md",
+    "tests/**"
+  ],
+  "docs": [
+    "docs/exec.md",
+    "docs/preview.md"
+  ],
+  "risk": "medium",
+  "max_attempts": 6,
+  "max_cost_usd": 10.0,
+  "questions": [],
+  "try": {
+    "command": "python3 -m unittest discover -s tests/acceptance/app-toolchain -p '*_test.py' -v",
+    "scenarios": [
+      "With sbx logged in: burner exec <a Node 22 project> --cmd 'node --test' --json runs the tests in the sandbox and prints their exit code.",
+      "Failure path: block nodejs.org (sbx policy) and run it again: the install fails with node download failed."
+    ]
+  }
+}
