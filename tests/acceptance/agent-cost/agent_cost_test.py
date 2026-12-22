@@ -28,6 +28,11 @@ from pathlib import Path
 args = sys.argv[1:]
 if args[:2] == ["secret", "ls"]:
     print("anthropic")
+if args[:2] == ["policy", "ls"]:
+    print(json.dumps({"rules": []}))
+if args[:3] == ["policy", "check", "http"]:
+    print(json.dumps({"allowed": False}))
+    sys.exit(1)
 if args[:1] == ["exec"] and "--dangerously-skip-permissions" in args:
     evidence = Path(args[args.index("--workdir") + 1]) / "evidence"
     if not os.environ.get("FAKE_NO_EVIDENCE"):

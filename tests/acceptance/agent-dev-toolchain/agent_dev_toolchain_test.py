@@ -28,6 +28,11 @@ with open(os.environ["FAKE_SBX_LOG"], "a") as f:
     f.write(json.dumps(args) + "\\n")
 if args[:2] == ["secret", "ls"]:
     print("anthropic")
+if args[:2] == ["policy", "ls"]:
+    print(json.dumps({"rules": []}))
+if args[:3] == ["policy", "check", "http"]:
+    print(json.dumps({"allowed": False}))
+    sys.exit(1)
 fail = os.environ.get("FAKE_FAIL")
 sys.exit(1 if fail and args[:1] == ["exec"] and fail in " ".join(args) else 0)
 """
