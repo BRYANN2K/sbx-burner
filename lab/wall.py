@@ -77,9 +77,10 @@ def open_paths(agent: str) -> dict[str, list[str]]:
 # --- path globs -----------------------------------------------------------
 #
 # sbx 0.54 has no "all but this path" rule. Its globs know `[!x]`, `{a,b}`,
-# `*` (one character or more, inside a segment) and `**`; `?` and a trailing
-# `/` are refused. So "every segment but these names" is spelled letter by
-# letter, and each rule has the shape PREFIX/{...}{,/**}.
+# `*` (any characters of a segment, or none) and `**`; `?` and a trailing `/`
+# are refused. So "every segment but these names" is spelled letter by letter,
+# and each rule has the shape PREFIX/{...}{,/**}. A name that stays open is
+# never written `name*`: with `{,/**}` that also closes what is under it.
 
 
 def _other_names(names: set[str]) -> list[str]:
@@ -94,7 +95,7 @@ def _other_names(names: set[str]) -> list[str]:
         if nxt:
             out += [f"{prefix}[!{''.join(nxt)}]", f"{prefix}[!{''.join(nxt)}]*"]
         else:
-            out.append(f"{prefix}*")
+            out += [f"{prefix}[!/]", f"{prefix}[!/]*"]
     return out
 
 

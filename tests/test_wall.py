@@ -11,15 +11,19 @@ from lab import wall
 KIT = ["api.anthropic.com:443", "platform.claude.com:443", "mcp-proxy.anthropic.com:443", "deb.debian.org:80", "*.claude.ai:443"]
 
 
-def _re(glob: str) -> re.Pattern:
-    """The sbx 0.54 path globs as observed: `*` is one character or more inside a segment, `**` anything."""
-    out = re.escape(glob).replace(r"\*\*", ".*").replace(r"\*", "[^/]+")
+def _re(glob: str, star: str) -> re.Pattern:
+    """The path globs of sbx 0.54. Measured on a real sandbox: `/v1*` closes `/v1` and `/v1*{,/**}` closes
+    `/v1/messages`, so `*` also takes nothing, but `/v1*{,/**}` leaves `/v1` open. The rules must hold both ways."""
+    out = re.escape(glob).replace(r"\*\*", ".*").replace(r"\*", star)
     out = re.sub(r"\\\[!([^\]]+)\\\]", r"[^/\1]", out).replace(r"\{", "(?:").replace(r"\}", ")").replace(",", "|")
     return re.compile(out.replace(r"\-", "-"), re.IGNORECASE)
 
 
 def _denied(paths: tuple[str, ...], path: str) -> bool:
-    return any(_re(g).fullmatch(path) for g in wall.deny_globs(paths))
+    """True or False when both readings of `*` agree; anything else fails the test."""
+    some, one = (any(_re(g, star).fullmatch(path) for g in wall.deny_globs(paths)) for star in ("[^/]*", "[^/]+"))
+    assert some == one, f"{path}: closed or not, depending on how sbx reads *"
+    return some
 
 
 def test_globs_deny_everything_but_the_open_paths_and_what_is_under_them():
@@ -41,8 +45,22 @@ def test_globs_deny_everything_but_the_open_paths_and_what_is_under_them():
         assert "?" not in glob and (glob == "/" or not glob.endswith("/"))
 
 
+@pytest.mark.parametrize("agent", sorted(wall.OPEN_PATHS))
+def test_every_open_path_of_the_tables_stays_open(agent):
+    for host, paths in wall.OPEN_PATHS[agent].items():
+        for path in paths:
+            for open_path in (path, f"{path}/x", f"{path}/x/y"):
+                assert not _denied(paths, open_path), f"{host}{open_path}"
+            for closed in (f"{path}x", f"{path}x/y", path[:-1], path.rsplit("/", 1)[0] or "/"):
+                assert _denied(paths, closed), f"{host}{closed}"
+        for path in wall.ACCOUNT_PATHS[host]:
+            assert _denied(paths, path), f"{host}{path}"
+
+
 def test_a_path_under_another_open_path_adds_no_rule_and_a_bad_path_is_refused():
-    assert wall.deny_globs(("/v1", "/v1/messages")) == wall.deny_globs(("/v1",)) == ["/", "/{[!v],[!v]*,v,v[!1],v[!1]*,v1*}{,/**}"]
+    assert (
+        wall.deny_globs(("/v1", "/v1/messages")) == wall.deny_globs(("/v1",)) == ["/", "/{[!v],[!v]*,v,v[!1],v[!1]*,v1[!/],v1[!/]*}{,/**}"]
+    )
     for bad in ("v1", "/v1/", "/v1/*", "/a?b"):
         with pytest.raises(ValueError):
             wall.deny_globs((bad,))

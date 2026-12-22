@@ -31,22 +31,22 @@ Measured on real sandboxes, before the rules below:
 
 ## How the rules are written
 
-sbx 0.54 has no "all but this path" rule. Its path globs know `[!x]`, `{a,b}`, `*` (one character or more, inside one segment) and `**`. A `?` is refused, and so is a path that ends with `/`, except `/` itself. So burner spells "every name but this one" letter by letter, a few rules per host:
+sbx 0.54 has no "all but this path" rule. Its path globs know `[!x]`, `{a,b}`, `*` (any characters of one segment, or none) and `**`. A `?` is refused, and so is a path that ends with `/`, except `/` itself. So burner spells "every name but this one" letter by letter, a few rules per host:
 
 ```sh
 sbx policy deny network --sandbox <name> --method ANY --path '/{,backend-api}' chatgpt.com:443
-sbx policy deny network --sandbox <name> --method ANY --path '/{[!b],[!b]*,b,b[!a],b[!a]*,...,backend-api*}{,/**}' chatgpt.com:443
-sbx policy deny network --sandbox <name> --method ANY --path '/backend-api/{[!c],[!c]*,c,c[!o],c[!o]*,...,codex*}{,/**}' chatgpt.com:443
+sbx policy deny network --sandbox <name> --method ANY --path '/{[!b],[!b]*,b,b[!a],b[!a]*,...,backend-api[!/],backend-api[!/]*}{,/**}' chatgpt.com:443
+sbx policy deny network --sandbox <name> --method ANY --path '/backend-api/{[!c],[!c]*,c,c[!o],c[!o]*,...,codex[!/],codex[!/]*}{,/**}' chatgpt.com:443
 ```
 
-A deny wins over the kit's allow. sbx compares a path without its query, in any letter case, after `..`, `//` and `%xx` are resolved. sbx refuses a rule when the same scope holds the opposite rule for the same host, so the runner removes its own allow of an install-only host before it denies that host.
+A name that stays open is never written `codex*`: followed by `{,/**}`, it would also close `/backend-api/codex/responses`. A deny wins over the kit's allow. sbx compares a path without its query, in any letter case, after `..`, `//` and `%xx` are resolved. sbx refuses a rule when the same scope holds the opposite rule for the same host, so the runner removes its own allow of an install-only host before it denies that host.
 
 The tables and the globs live in `lab/wall.py`.
 
 ## How it was checked
 
-- On real claude and codex sandboxes (sbx 0.54.0, 2026-12-21) with these rules: both agents still worked and every account path answered 403.
-- In the tests (`tests/acceptance/agent-account-wall/`): a fake sbx gives the rules recorded from those sandboxes. The tests read burner's globs with the matching rules above and hold them against the paths that were checked on the real sbx, open and closed.
+- On real claude and codex sandboxes (sbx 0.54.0, 2026-12-22): a whole `dev/agent-dev` run with each agent gave its patch, and every account path answered 403 from inside. 57 paths, open and closed, were asked to `sbx policy check http`: all as in the table.
+- In the tests (`tests/acceptance/agent-account-wall/`): a fake sbx gives the rules recorded from those sandboxes. The tests read burner's globs with the matching rules above and hold them against the paths that were checked on the real sbx, open and closed. `tests/test_wall.py` reads `*` both ways, as some characters and as none, because a fake that got this wrong once hid a rule that closed `/v1/messages`.
 
 ## When an agent needs another path
 
