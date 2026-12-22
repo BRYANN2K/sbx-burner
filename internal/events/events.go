@@ -308,15 +308,46 @@ func HandoffArgv(e Event, runID, sandbox, workspace string) ([]string, error) {
 	return append([]string{}, a...), nil
 }
 
-// SandboxForRun is the runner's sandbox name for a run id
-// ("YYYYMMDD-HHMMSS-<recipe>" → "lab-<recipe>"[:48] + "-HHMMSS").
+// SandboxForRun is the name of the sandbox that the runner creates for a
+// run id. It is the only copy of the rule on the Go side (lab/runner.py and
+// lab/exec.py hold the Python side):
+//
+//	YYYYMMDD-HHMMSS-<recipe>-<xxxx> → "lab-<recipe>"[:48] + "-HHMMSS-<xxxx>"
+//	YYYYMMDD-HHMMSS-exec-<xxxx>     → lab-exec-HHMMSS-<xxxx> (burner exec)
+//	YYYYMMDD-HHMMSS-<recipe>        → "lab-<recipe>"[:48] + "-HHMMSS"
+//
+// <xxxx> is 4 random hex digits. The last shape is a run made before the
+// digits, and a preview. Anything else gives "".
 func SandboxForRun(runID string) string {
-	if len(runID) < 17 || runID[8] != '-' || runID[15] != '-' {
+	if len(runID) < 17 || runID[8] != '-' || runID[15] != '-' || !allDigits(runID[:8]) || !allDigits(runID[9:15]) {
 		return ""
 	}
-	base := "lab-" + runID[16:]
+	recipe, suffix := runID[16:], ""
+	if i := len(recipe) - 5; i > 0 && recipe[i] == '-' && isHex(recipe[i+1:]) {
+		recipe, suffix = recipe[:i], recipe[i:]
+	}
+	base := "lab-" + recipe
 	if len(base) > 48 {
 		base = base[:48]
 	}
-	return strings.TrimRight(base, "-") + "-" + runID[9:15]
+	return strings.TrimRight(base, "-") + "-" + runID[9:15] + suffix
+}
+
+func allDigits(s string) bool {
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// isHex reports whether s is lower-case hex digits only, as secrets.token_hex gives.
+func isHex(s string) bool {
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }

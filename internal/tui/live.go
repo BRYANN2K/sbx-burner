@@ -798,24 +798,10 @@ var listSandboxes = func(ctx context.Context) ([]string, error) {
 	return strings.Fields(string(out)), nil
 }
 
-// expectedSandbox is the runner's sandbox name for a run id
-// (lab/runner.py: "lab-<recipe>"[:48] + "-HHMMSS"; run id
-// "YYYYMMDD-HHMMSS-<recipe>").
-func expectedSandbox(runID, recipe string) string {
-	if len(runID) < 15 || runID[8] != '-' {
-		return ""
-	}
-	base := "lab-" + recipe
-	if len(base) > 48 {
-		base = base[:48]
-	}
-	return strings.TrimRight(base, "-") + "-" + runID[9:15]
-}
-
 // checkLeftover asks sbx whether this run's sandbox survived a stopped or
 // killed run.
 func (l *liveModel) checkLeftover(m model) tea.Cmd {
-	want := expectedSandbox(l.runID, recipeName(l.opts.Recipe))
+	want := events.SandboxForRun(l.runID)
 	ctx := m.ctx
 	return func() tea.Msg {
 		names, err := listSandboxes(ctx)

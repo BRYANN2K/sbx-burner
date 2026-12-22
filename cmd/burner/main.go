@@ -897,7 +897,7 @@ func fail(stderr io.Writer, code int, err error) int {
 func leftoverHint(st *live.State) string {
 	name := ""
 	if st != nil {
-		name = engine.SandboxName(st.RunID)
+		name = events.SandboxForRun(st.RunID)
 	}
 	if name == "" {
 		return "burner: the run was stopped before its cleanup finished; a sandbox may remain: sbx ls, then sbx rm --force <name>"

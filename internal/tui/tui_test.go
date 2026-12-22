@@ -605,15 +605,6 @@ func TestLeftoverSandboxWarning(t *testing.T) {
 	}
 }
 
-func TestExpectedSandbox(t *testing.T) {
-	if got := expectedSandbox("20261122-015747-secrets-scan", "secrets-scan"); got != "lab-secrets-scan-015747" {
-		t.Fatalf("got %q", got)
-	}
-	if expectedSandbox("bad", "x") != "" {
-		t.Fatal("invalid run id accepted")
-	}
-}
-
 func TestOpenPathRefusesOutsideRuns(t *testing.T) {
 	if msg := openPath("/etc/passwd", "/runs", true); !strings.HasPrefix(msg, "not opened") {
 		t.Fatalf("opened outside runs: %q", msg)

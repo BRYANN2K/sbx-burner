@@ -178,3 +178,40 @@ func TestHandoffArgvOnlyRunsSbxExecForThisSandbox(t *testing.T) {
 		t.Error("a non-handoff event was accepted")
 	}
 }
+
+func TestSandboxForRunMatchesTheRunner(t *testing.T) {
+	long := strings.Repeat("a", 60)
+	cases := map[string]string{
+		// A run: the 4 random hex digits of the id end the sandbox's name.
+		"20261222-014805-agent-dev-3f9a": "lab-agent-dev-014805-3f9a",
+		"20261222-014805-x-0000":         "lab-x-014805-0000",
+		// burner exec.
+		"20261121-103000-exec-ab12": "lab-exec-103000-ab12",
+		// A run made before the digits, and a preview.
+		"20261122-015445-secrets-scan": "lab-secrets-scan-015445",
+		"20261220-103000-preview":      "lab-preview-103000",
+		// Not hex, or not 4 digits: part of the recipe's name.
+		"20261122-015445-qa-a11y":           "lab-qa-a11y-015445",
+		"20261122-015445-scan-ABCD":         "lab-scan-ABCD-015445",
+		"20261122-015445-scan-abcde":        "lab-scan-abcde-015445",
+		"20261122-015445-ab12":              "lab-ab12-015445",
+		"20261122-015445-" + long:           "lab-" + strings.Repeat("a", 44) + "-015445",
+		"20261122-015445-" + long + "-ab12": "lab-" + strings.Repeat("a", 44) + "-015445-ab12",
+		// "lab-<recipe>" cut at 48 characters never ends with a dash.
+		"20261122-015445-" + strings.Repeat("a", 43) + "-bbbb-ab12": "lab-" + strings.Repeat("a", 43) + "-015445-ab12",
+		"junk":                     "",
+		"":                         "",
+		"bad":                      "",
+		"20261122-015445-":         "",
+		"20261122-015445":          "",
+		"2026112x-015445-scan":     "",
+		"20261122-01544x-scan":     "",
+		"20261122_015445-scan":     "",
+		"../../../etc/passwd-ab12": "",
+	}
+	for in, want := range cases {
+		if got := SandboxForRun(in); got != want {
+			t.Errorf("SandboxForRun(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
