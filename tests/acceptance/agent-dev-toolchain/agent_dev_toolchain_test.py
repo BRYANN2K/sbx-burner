@@ -28,6 +28,12 @@ with open(os.environ["FAKE_SBX_LOG"], "a") as f:
     f.write(json.dumps(args) + "\\n")
 if args[:2] == ["secret", "ls"]:
     print("anthropic")
+if args[:2] == ["policy", "ls"]:
+    print(json.dumps({"rules": [{"name": "kit:" + args[2], "resource_type": "network", "decision": "allow",
+                                 "resources": ["api.anthropic.com:443"]}]}))
+if args[:3] == ["policy", "check", "http"]:
+    print(json.dumps({"allowed": False}))
+    sys.exit(1)
 fail = os.environ.get("FAKE_FAIL")
 sys.exit(1 if fail and args[:1] == ["exec"] and fail in " ".join(args) else 0)
 """

@@ -114,7 +114,9 @@ def test_a_repo_target_opens_the_npm_hosts_only_for_a_clone_with_package_json(ma
     assert names.index("target-clone") < names.index("project-scripts") < names.index("create")
     assert _argv(plan, "project-scripts")[-2:] == [str(plan.run_dir / "target-repo"), str(plan.workspace)]
     # The content of the clone is not known when the plan is built: no step opens the hosts without a guard.
-    unguarded = [s.name for s in plan.all_steps() if any(h in " ".join(s.argv) for h in NPM_HOSTS) and "policy-" not in s.name]
+    # The account wall names them only to deny them, after the install window, when a kit opens them too.
+    named = [s.name for s in plan.all_steps() if any(h in " ".join(s.argv) for h in NPM_HOSTS)]
+    unguarded = [n for n in named if "policy-" not in n and n != "account-wall"]
     assert unguarded == []
     assert not any(n.startswith("policy-close:") and n.split(":", 1)[1] in NPM_HOSTS for n in names)
     assert (

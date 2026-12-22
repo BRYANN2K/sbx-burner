@@ -93,6 +93,26 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Started: {run.get('started', 'n/a')}",
         f"- Status: {run.get('status', 'n/a')}",
     ]
+    policy = run.get("policy") or {}
+    if policy.get("paths"):
+        out.append(
+            f"- Account wall: {len(policy.get('closed') or [])} kit host(s) closed; open provider paths: "
+            + "; ".join(f"{host} {', '.join(paths)}" for host, paths in policy["paths"].items())
+        )
+    if policy.get("wall") == "not applied":
+        out.append(
+            "- Account wall: not applied. The run stopped before the account-wall step succeeded"
+            + (f"; kit host(s) already denied: {', '.join(policy['closed'])}" if policy.get("closed") else "")
+            + ". burner removes such a sandbox, also with --keep."
+        )
+    elif "kit_open" in policy and not policy.get("paths"):
+        # An agent without a path table (lab/wall.py): nothing was closed.
+        out.append(
+            f"- Warning: the account behind {run.get('agent', 'this agent')} is reachable from the sandbox (no path rules for this "
+            f"agent). Hosts its kit opens beyond the declared ones: {', '.join(policy['kit_open']) or 'not read'}"
+        )
+    if policy.get("paths") and policy.get("kit_open"):
+        out.append(f"- Warning: kit wildcards that cover a declared host stay open: {', '.join(policy['kit_open'])}")
     cost = (report.get("metrics") or {}).get("cost_usd")
     if cost is not None:
         out.append(f"- Agent cost: ${cost:.2f}")

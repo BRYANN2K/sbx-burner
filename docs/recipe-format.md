@@ -101,7 +101,7 @@ Required for security recipes. An example the user copies and edits. See [Scope 
 
 ## sbxenv.yaml
 
-The stock `sbx` project file for the Linux variant: agent, kits, workspace, environment. It uses the standard `sbx` grammar and nothing custom. The `sbx env` commands read it. <!-- TODO(verify): the sbx docs list `sbx env create|plan|run|exec|rm` but I found no page describing the sbxenv.yaml schema. Confirm field names before documenting them. -->
+The stock `sbx` project file for the Linux variant: agent, kits, workspace, environment. It uses the standard `sbx` grammar and nothing custom. The `sbx env` commands read it. A sandbox started by hand from this file gets none of the runner's account rules: see [What the agent can reach](security/agent-network.md). <!-- TODO(verify): the sbx docs list `sbx env create|plan|run|exec|rm` but I found no page describing the sbxenv.yaml schema. Confirm field names before documenting them. -->
 
 ## skills/
 

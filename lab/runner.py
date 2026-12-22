@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import agent_stream, report, sanitize, sbx, sbx_diag, sources
+from . import agent_stream, report, sanitize, sbx, sbx_diag, sources, wall
 from . import ask as ask_mod
 from . import events as events_mod
 from . import evidence as evidence_mod
@@ -153,7 +153,7 @@ class Plan:
     sandbox: str
     scope: scope_mod.Scope | None
     target: Path | None
-    policy: dict[str, list[str]]
+    policy: dict[str, Any]
     # One of path | repo | app | image | url when a target was chosen this run;
     # target_info carries the resolved values (image ref, ports, url...).
     target_kind: str | None = None
@@ -880,6 +880,32 @@ def build_plan(
         plan.setup.append(
             Step("policy-allow", sbx.policy_allow(sandbox, policy["allow"]), "allow-list for this sandbox: agent API, tools, scope targets")
         )
+    # The account wall (docs/security/agent-network.md). It depends on the
+    # rules the kits gave this sandbox, so one host step reads them and acts,
+    # before the first command runs in the sandbox.
+    walled = wall.has_table(agent.name)
+    wall_state = run_dir / wall.STATE_FILE
+    wall_later = list(dict.fromkeys(install_only + repo_work_hosts + (registry_hosts if image_ref else [])))
+    policy["closed"], policy["paths"] = [], wall.open_paths(agent.name)
+    plan.setup.append(
+        Step(
+            "account-wall",
+            wall.close_argv(sandbox, agent.name, policy["allow"], wall_later, wall_state),
+            "read the sandbox's rules (sbx policy ls), deny each host a kit opened that this run does not declare and every path of "
+            f"{agent.name}'s provider but the open ones, then check that the account is closed (sbx policy check)"
+            if walled
+            else f"list the hosts {agent.name}'s kit opens beyond the declared ones (nothing is closed for this agent)",
+            host=True,
+            optional=not walled,
+            timeout=300,
+        )
+    )
+    if walled:
+        for host, paths in policy["paths"].items():
+            plan.notes.append(f"Account wall: on {host} only these paths stay open: {', '.join(paths)}")
+    else:
+        policy["kit_open"] = []
+        plan.notes.append(wall.no_table_warning(agent.name))
     strict = scope is not None and scope.mode == "strict"
     if strict:
         probes = list((recipe.run.get("network") or {}).get("probe_denied") or DEFAULT_CANARIES)
@@ -1111,6 +1137,16 @@ def build_plan(
             "For a clone with a package.json at its root, these hosts are open for the project-install step only: "
             + ", ".join(repo_work_hosts)
         )
+    if walled and wall_later:
+        plan.setup.append(
+            Step(
+                "account-wall-install",
+                wall.close_later_argv(sandbox, wall_state),
+                "deny the install-only hosts that a kit also opens, before the agent starts",
+                host=True,
+                timeout=120,
+            )
+        )
     plan.setup.extend(late_steps)
     snapshot_tag = f"lab-{recipe.name}:{_stamp(now)}"
     if recipe.run.get("snapshot"):
@@ -1125,7 +1161,7 @@ def build_plan(
         )
 
     # --- agent ----------------------------------------------------------
-    agent_env: dict[str, str] = {}
+    agent_env: dict[str, str] = dict(sbx.AGENT_ENV)
     if kind:
         agent_env["LAB_TARGET_KIND"] = "image" if kind == "image" else kind
     if target_path or kind == "repo":
@@ -1231,7 +1267,10 @@ def build_plan(
             # TODO(verify): `sbx template rm` may ask for confirmation; no --force is documented.
             plan.teardown.append(Step("snapshot-rm", sbx.template_rm(snapshot_tag), "remove the run snapshot", optional=True))
     else:
-        plan.notes.append(f"--keep: the sandbox stays; remove it with: {shlex.join(sbx.rm(sandbox))}")
+        plan.notes.append(
+            f"--keep: the sandbox stays; remove it with: {shlex.join(sbx.rm(sandbox))}"
+            + (" (it is removed all the same when the run stops before its account wall is up)" if walled else "")
+        )
     if agent.interactive_login_note:
         plan.notes.append(agent.interactive_login_note)
 
@@ -1969,6 +2008,10 @@ def execute_plan(
     started = _dt.datetime.now().astimezone().isoformat(timespec="seconds")
     transcript: list[dict[str, Any]] = []
     status, code, created = "completed", EXIT_OK, False
+    # The account-wall steps of an agent with a table, and the ones that succeeded. While one is missing, the
+    # account is reachable from the sandbox: --keep does not keep it and the report claims no wall.
+    wall_steps = {s.name for s in plan.setup if s.name in ("account-wall", "account-wall-install") and not s.optional}
+    wall_up: set[str] = set()
     # What the agent cost, read by the runner from the agent's own stream
     # (never from the evidence). None while unknown.
     agent_cost: list[float | None] = [None]
@@ -2045,7 +2088,9 @@ def execute_plan(
         for step in plan.setup:
             if step.name == "create":
                 created = True
-            if not run_step(step):
+            if run_step(step):
+                wall_up.add(step.name)
+            else:
                 if step.expect_fail:
                     status = "aborted: egress outside the scope is open"
                     log(
@@ -2156,7 +2201,14 @@ def execute_plan(
         previous = _ignore_sigint()
         try:
             try:
-                for step in plan.teardown:
+                teardown = list(plan.teardown)
+                if created and wall_steps - wall_up and not any(s.name == "destroy" for s in teardown):
+                    # --keep, and the run stopped before the wall was up.
+                    log("    --keep does not apply: the account wall is not up, so the sandbox is removed")
+                    teardown.insert(
+                        0, Step("destroy", sbx.rm(plan.sandbox), "remove the sandbox: its account wall is not up, --keep does not apply")
+                    )
+                for step in teardown:
                     # Host teardown (clone/tar cleanup) runs even when the sandbox
                     # was never created; sandbox teardown needs `created`.
                     if created or step.host:
@@ -2189,6 +2241,14 @@ def execute_plan(
             plan.target_info.setdefault("identity", {}).update(identity)
         except json.JSONDecodeError:
             plan.notes.append("target-identity.json was not valid JSON")
+    # closed and kit_open are what the account-wall steps really did (lab/wall.py).
+    policy = {
+        **plan.policy,
+        **{k: v for k, v in wall.read_state(run_dir / wall.STATE_FILE).items() if k in plan.policy or (k == "kit_open" and v)},
+    }
+    if "account-wall" in wall_steps - wall_up:
+        # The plan's open paths are a promise; without the step they are not what the sandbox had.
+        policy["paths"], policy["wall"] = {}, "not applied"
     run_meta = {
         "id": plan.run_id,
         "recipe": plan.recipe.id,
@@ -2197,7 +2257,7 @@ def execute_plan(
         "scope_id": plan.scope.id if plan.scope else None,
         "scope": {"id": plan.scope.id, "risky_acknowledged": plan.scope.techniques_risky} if plan.scope else None,
         "target": plan.target_info or (str(plan.target) if plan.target else None),
-        "policy": plan.policy,
+        "policy": policy,
         "started": started,
         "finished": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
         "status": status,
