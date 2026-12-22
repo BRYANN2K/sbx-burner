@@ -43,7 +43,7 @@ def check(event):
 
 
 def _plan(recipe, repo, tmp_path, **kw):
-    return runner.build_plan(recipe, runs_dir=tmp_path / "runs", now=dt.datetime(2026, 11, 21, 10, 30), repo_root=repo, **kw)
+    return runner.build_plan(recipe, runs_dir=tmp_path / "runs", now=dt.datetime(2026, 11, 21, 10, 30), suffix="ab12", repo_root=repo, **kw)
 
 
 def _exec_ok(argv, timeout):

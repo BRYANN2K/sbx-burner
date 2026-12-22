@@ -465,6 +465,15 @@ def rm(name: str) -> list[str]:
     return [SBX, "rm", "--force", name]
 
 
+def name_exists(output: str, name: str) -> bool:
+    """Whether a failed ``sbx create`` said that the name is taken.
+
+    sbx 0.54.0: ``error: request failed: 409 Conflict: sandbox "NAME" already exists``.
+    Such a sandbox was there before the create: it is another run's and is never removed.
+    """
+    return any(name in line and "already exists" in line for line in (output or "").splitlines())
+
+
 def attach(name: str) -> list[str]:
     """Attach to the agent interactively (needed for subscription /login)."""
     return [SBX, "run", "--name", name]

@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -14,7 +15,7 @@ WALL_PY = str(Path(wall.__file__).resolve())
 
 
 def _plan(recipe, repo, tmp_path, **kw):
-    return runner.build_plan(recipe, runs_dir=tmp_path / "runs", now=NOW, repo_root=repo, **kw)
+    return runner.build_plan(recipe, runs_dir=tmp_path / "runs", now=NOW, suffix="ab12", repo_root=repo, **kw)
 
 
 def _argv(plan, name):
@@ -23,14 +24,14 @@ def _argv(plan, name):
 
 def test_plan_for_builtin_agent(make_recipe, repo, tmp_path):
     plan = _plan(make_recipe(), repo, tmp_path)
-    assert plan.run_id == "20261121-103000-demo" and plan.sandbox == "lab-demo-103000"
+    assert plan.run_id == "20261121-103000-demo-ab12" and plan.sandbox == "lab-demo-103000-ab12"
     ws = str(tmp_path / "runs" / plan.run_id / "workspace")
     assert _argv(plan, "credentials") == ["sbx", "secret", "ls", "--service", "anthropic", "--quiet"]
     assert _argv(plan, "create") == [
         "sbx",
         "create",
         "--name",
-        "lab-demo-103000",
+        "lab-demo-103000-ab12",
         "--no-progress",
         "--skills",
         "off",
@@ -47,7 +48,7 @@ def test_plan_for_builtin_agent(make_recipe, repo, tmp_path):
         "allow",
         "network",
         "--sandbox",
-        "lab-demo-103000",
+        "lab-demo-103000-ab12",
         "api.anthropic.com:443",
     ]
     # The template's download hosts are install-only: open for tools, closed before the agent.
@@ -55,7 +56,7 @@ def test_plan_for_builtin_agent(make_recipe, repo, tmp_path):
     names = [s.name for s in plan.all_steps()]
     for host in ("github.com:443", "release-assets.githubusercontent.com:443"):
         assert names.index("tools") < names.index(f"policy-close:{host}") < names.index("agent")
-    assert _argv(plan, "tools") == ["sbx", "exec", "--workdir", ws, "lab-demo-103000", "--", "bash", f"{ws}/.lab/tools/install.sh"]
+    assert _argv(plan, "tools") == ["sbx", "exec", "--workdir", ws, "lab-demo-103000-ab12", "--", "bash", f"{ws}/.lab/tools/install.sh"]
     agent = _argv(plan, "agent")
     assert agent[agent.index("--") + 1 : -1] == [
         "claude",
@@ -67,7 +68,7 @@ def test_plan_for_builtin_agent(make_recipe, repo, tmp_path):
         "-p",
     ]
     assert "ENABLE_CLAUDEAI_MCP_SERVERS=false" in agent[: agent.index("--")]
-    assert _argv(plan, "destroy") == ["sbx", "rm", "--force", "lab-demo-103000"]
+    assert _argv(plan, "destroy") == ["sbx", "rm", "--force", "lab-demo-103000-ab12"]
     assert not any(s.name.startswith("egress-probe") for s in plan.all_steps())
     assert not (tmp_path / "runs").exists(), "building a plan must not touch the disk"
 
@@ -108,7 +109,7 @@ def test_install_only_hosts_are_closed_before_the_agent(make_recipe, repo, tmp_p
         "network",
         "--force",
         "--sandbox",
-        "lab-demo-103000",
+        "lab-demo-103000-ab12",
         "--resource",
         "pypi.org:443",
     ]
@@ -178,7 +179,7 @@ def test_unknown_agent_is_refused(make_recipe, repo, tmp_path):
 def test_render_plan_lists_commands(make_recipe, repo, tmp_path):
     text = runner.render_plan(_plan(make_recipe(), repo, tmp_path))
     assert "dry run: nothing is executed" in text
-    assert "$ sbx create --name lab-demo-103000" in text
+    assert "$ sbx create --name lab-demo-103000-ab12" in text
     assert ".claude/skills/demo/" in text and ".claude/skills/evidence-hygiene/" in text and "CLAUDE.md" in text
 
 
@@ -272,6 +273,68 @@ def test_sandbox_is_destroyed_when_a_step_fails(make_recipe, repo, tmp_path):
     assert fake.names()[-1] == "rm --force"
     assert not any("-p" in c for c in fake.calls), "the agent must not start after a failed setup step"
     assert "failed at step tools" in (plan.run_dir / "report.md").read_text()
+
+
+class CreateFails(FakeSbx):
+    """sbx whose create fails with the given text, or never answers."""
+
+    def __init__(self, plan, stderr="", timeout=False):
+        super().__init__(plan)
+        self.stderr, self.timeout = stderr, timeout
+
+    def __call__(self, argv, timeout=None):
+        if argv[1:2] == ["create"]:
+            self.calls.append(argv)
+            if self.timeout:
+                raise subprocess.TimeoutExpired(argv, timeout)
+            return subprocess.CompletedProcess(argv, 1, "", self.stderr)
+        return super().__call__(argv, timeout)
+
+
+def test_each_plan_has_its_own_digits_in_the_id_the_sandbox_and_the_snapshot(make_recipe, repo, tmp_path):
+    recipe = make_recipe(**{"recipe.yaml": ("  snapshot: false", "  snapshot: true")})
+    plans = [runner.build_plan(recipe, runs_dir=tmp_path / "runs", now=NOW, repo_root=repo) for _ in range(20)]
+    suffixes = set()
+    for plan in plans:
+        m = re.fullmatch(r"20261121-103000-demo-([0-9a-f]{4})", plan.run_id)
+        assert m, plan.run_id
+        assert plan.sandbox == f"lab-demo-103000-{m[1]}" and plan.run_dir.name == plan.run_id
+        assert _argv(plan, "snapshot")[-1] == f"lab-demo:20261121-103000-{m[1]}" == _argv(plan, "snapshot-rm")[-1]
+        suffixes.add(m[1])
+    assert len(suffixes) > 1
+
+
+def test_long_recipe_name_is_cut_before_the_time_and_the_digits(make_recipe, repo, tmp_path):
+    plan = _plan(make_recipe("devsecops", "a" * 43 + "-bbbb"), repo, tmp_path)
+    assert plan.sandbox == "lab-" + "a" * 43 + "-103000-ab12"
+    assert plan.run_id == "20261121-103000-" + "a" * 43 + "-bbbb-ab12"
+
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_a_name_that_exists_is_another_runs_sandbox(make_recipe, repo, tmp_path, keep):
+    plan = _plan(make_recipe(), repo, tmp_path, keep=keep)
+    fake = CreateFails(plan, f'error: request failed: 409 Conflict: sandbox "{plan.sandbox}" already exists\n')
+    logs: list[str] = []
+    assert runner.execute_plan(plan, execute=fake, log=logs.append) == runner.EXIT_RUN_FAILED
+    assert fake.names()[-1] == "create --name" and "rm --force" not in fake.names()
+    assert any(plan.sandbox in line and "another run" in line for line in logs)
+    assert "failed at step create" in (plan.run_dir / "report.md").read_text()
+
+
+@pytest.mark.parametrize(
+    "stderr,timeout",
+    [
+        ("error: failed to run sandbox container\n", False),
+        # Another sandbox's name, or no name: not this run's conflict.
+        ('error: request failed: 409 Conflict: sandbox "lab-other-103000-ffff" already exists\n', False),
+        ("", True),
+    ],
+)
+def test_any_other_create_failure_still_removes_the_sandbox(make_recipe, repo, tmp_path, stderr, timeout):
+    plan = _plan(make_recipe(), repo, tmp_path)
+    fake = CreateFails(plan, stderr, timeout)
+    assert runner.execute_plan(plan, execute=fake, log=lambda _: None) == runner.EXIT_RUN_FAILED
+    assert fake.calls[-1] == ["sbx", "rm", "--force", plan.sandbox]
 
 
 def test_open_egress_aborts_before_the_agent(make_recipe, repo, tmp_path, scope_file):

@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import re
+import secrets as _secrets
 import shlex
 import shutil
 import signal
@@ -461,6 +462,7 @@ def build_plan(
     target_url: str | None = None,
     runs_dir: Path | None = None,
     now: _dt.datetime | None = None,
+    suffix: str | None = None,
     keep: bool = False,
     repo_root: Path = REPO_ROOT,
     operator_notes: list[dict[str, str]] | None = None,
@@ -625,11 +627,15 @@ def build_plan(
     app_env_values, app_env_file, detected = app.env_values, app.env_file, app.detected
 
     now = now or _dt.datetime.now()
-    run_id = f"{_stamp(now)}-{recipe.name}"
+    # Several runs of one recipe may start in the same second (a build engine
+    # starts its builders together): the random digits keep them apart, run
+    # folder, sandbox and snapshot.
+    suffix = suffix or _secrets.token_hex(2)
+    run_id = f"{_stamp(now)}-{recipe.name}-{suffix}"
     run_dir = (runs_dir or repo_root / "runs") / run_id
     if kind == "app" and app_src_path is not None and sources._contains(app_src_path, run_dir):
         raise Refused(f"--target-app {app_src_path}: {sources.RUNS_INSIDE_APP}")
-    sandbox = f"lab-{recipe.name}"[:48].rstrip("-") + f"-{now.strftime('%H%M%S')}"
+    sandbox = f"lab-{recipe.name}"[:48].rstrip("-") + f"-{now.strftime('%H%M%S')}-{suffix}"
     # --target-port opens localhost:HOST inside the sandbox: the scope file
     # is never rewritten; the in-memory copy (mirrored to .lab/scope.json)
     # carries an added_by_runner target instead.
@@ -1148,7 +1154,7 @@ def build_plan(
             )
         )
     plan.setup.extend(late_steps)
-    snapshot_tag = f"lab-{recipe.name}:{_stamp(now)}"
+    snapshot_tag = f"lab-{recipe.name}:{_stamp(now)}-{suffix}"
     if recipe.run.get("snapshot"):
         plan.setup.append(
             Step(
@@ -2016,6 +2022,9 @@ def execute_plan(
     # (never from the evidence). None while unknown.
     agent_cost: list[float | None] = [None]
 
+    # stdout and stderr of the step that ran last, for the create step's own check.
+    last_output = [""]
+
     def run_step(step: Step, exec_fn: Exec | None = None) -> bool:
         emit("step", name=step.name, status="start")
         log(f"==> {step.name}: {step.why}")
@@ -2024,6 +2033,7 @@ def execute_plan(
             rc, out, err = proc.returncode, proc.stdout, proc.stderr
         except subprocess.TimeoutExpired:
             rc, out, err = 124, "", f"timed out after {step.timeout}s"
+        last_output[0] = f"{out or ''}\n{err or ''}"
         transcript.append({"step": step.name, "argv": step.argv, "exit_code": rc})
         if rc != 0 and not step.expect_fail and step.argv and Path(step.argv[0]).name == "sbx":
             # sbx often says only "failed to run sandbox container": add
@@ -2091,6 +2101,11 @@ def execute_plan(
             if run_step(step):
                 wall_up.add(step.name)
             else:
+                if step.name == "create" and sbx.name_exists(last_output[0], plan.sandbox):
+                    # The name was taken before this run asked for it: the sandbox is
+                    # another run's, and nothing of this run may touch it.
+                    created = False
+                    log(f"    the sandbox {plan.sandbox} exists already: it belongs to another run and is left alone")
                 if step.expect_fail:
                     status = "aborted: egress outside the scope is open"
                     log(
