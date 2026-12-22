@@ -35,7 +35,7 @@ secrets, SCA, SAST, IaC and licence — merges every report into a single
 
 ## What you get
 
-- `report.md` and `report.json` in `runs/<timestamp>-gate/`.
+- `report.md` and `report.json` in `runs/<timestamp>-gate-<xxxx>/`.
 - `artifacts/gate.sarif`: every scanner merged, one SARIF run per tool.
 - `artifacts/pr-summary.md`: the table to paste on the pull request.
 - `artifacts/gate-result.json`: counts per check, blocking items, reasons.

@@ -29,7 +29,7 @@ commit that introduced it and a rotation plan. Secrets are masked everywhere.
 
 ## What you get
 
-- `report.md` and `report.json` in `runs/<timestamp>-secrets-scan/`.
+- `report.md` and `report.json` in `runs/<timestamp>-secrets-scan-<xxxx>/`.
 - One finding per leaked credential, with file, line, commit and rule.
 - False positives listed as hypotheses with the reason they were dismissed.
 

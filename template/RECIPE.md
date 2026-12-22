@@ -23,7 +23,7 @@ What this recipe does, in two or three sentences.
 
 ## What you get
 
-- `report.md` and `report.json` in `runs/<timestamp>-__NAME__/`.
+- `report.md` and `report.json` in `runs/<timestamp>-__NAME__-<xxxx>/`.
 - The artifacts listed under "Evidence" below.
 
 ## Run

@@ -34,7 +34,7 @@ the failed requests, so a human can check it without replaying it.
 
 ## What you get
 
-- `report.md` and `report.json` in `runs/<timestamp>-scenarios/`.
+- `report.md` and `report.json` in `runs/<timestamp>-scenarios-<xxxx>/`.
 - `report.md` shows `Scenarios: <p> passed, <f> failed, <b> blocked`;
   `report.json` holds the same counts under `metrics`.
 - One finding per failed scenario, with its steps and screenshot as proof.

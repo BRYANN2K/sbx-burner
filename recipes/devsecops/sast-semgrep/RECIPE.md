@@ -33,7 +33,7 @@ is fully closed: `semgrep.dev` is reachable only if you add
 
 ## What you get
 
-- `report.md` and `report.json` in `runs/<timestamp>-sast-semgrep/`.
+- `report.md` and `report.json` in `runs/<timestamp>-sast-semgrep-<xxxx>/`.
 - One finding per confirmed issue, with the rule id, `file:line`, severity
   and the fix.
 - Dismissed hits (test code, sanitised input, unreachable paths) listed as

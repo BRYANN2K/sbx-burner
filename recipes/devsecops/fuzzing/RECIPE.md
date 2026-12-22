@@ -31,7 +31,7 @@ report or panic trace, and reported once. The crash input is the proof.
 
 ## What you get
 
-- `report.md` and `report.json` in `runs/<timestamp>-fuzzing/`.
+- `report.md` and `report.json` in `runs/<timestamp>-fuzzing-<xxxx>/`.
 - One finding per unique crash, with the minimised input that reproduces it
   and the stack that classifies it.
 - `artifacts/fuzz-stats.json`: executions and unique crashes per target.

@@ -34,7 +34,7 @@ read and apply yourself.
 
 ## What you get
 
-- `report.md` and `report.json` in `runs/<timestamp>-agent-dev/`.
+- `report.md` and `report.json` in `runs/<timestamp>-agent-dev-<xxxx>/`.
 - `evidence/artifacts/changes.patch`: the change, in `git diff --binary` form.
 - `evidence/artifacts/summary.md`: what was done and why, in a few lines.
 - The test output before and after the change.

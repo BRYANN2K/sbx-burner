@@ -37,7 +37,7 @@ The instructions here are written for this project; nothing is copied.
 
 ## What you get
 
-- `report.md` and `report.json` in `runs/<timestamp>-pr-security-review/`.
+- `report.md` and `report.json` in `runs/<timestamp>-pr-security-review-<xxxx>/`.
 - One finding per vulnerability introduced by the diff, with `file:line`,
   CWE, exploit scenario and fix.
 - Low-confidence items as hypotheses, with what would confirm them.
