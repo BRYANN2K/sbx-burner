@@ -33,7 +33,7 @@ repository proof are reported as hypotheses, not findings.
 
 ## What you get
 
-- `report.md` and `report.json` in `runs/<timestamp>-supply-chain-risk/`.
+- `report.md` and `report.json` in `runs/<timestamp>-supply-chain-risk-<xxxx>/`.
 - One finding per proven risk (install script, unpinned version, missing
   lockfile, published advisory), one hypothesis per unproven suspicion.
 - A per-dependency risk table as `artifacts/risk-table.md`.

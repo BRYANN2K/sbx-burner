@@ -30,7 +30,7 @@ that fixes it.
 
 ## What you get
 
-- `report.md` and `report.json` in `runs/<timestamp>-sca-osv/`.
+- `report.md` and `report.json` in `runs/<timestamp>-sca-osv-<xxxx>/`.
 - One finding per vulnerable package and advisory group, with the GHSA or
   CVE id, the CVSS vector, and the lowest fixed version.
 - Advisory groups the agent could not assess, listed as hypotheses.

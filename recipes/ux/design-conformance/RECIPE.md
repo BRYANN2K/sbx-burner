@@ -48,7 +48,7 @@ end) and `qa/a11y` (does a page break an accessibility rule).
 
 ## What you get
 
-- `report.md` and `report.json` in `runs/<timestamp>-design-conformance/`.
+- `report.md` and `report.json` in `runs/<timestamp>-design-conformance-<xxxx>/`.
 - `report.json` holds four counts under `metrics`: `screens` (screens of
   DESIGN.md), `screens_compared` (screens with both a capture and a
   screenshot), `gaps` and `off_token_colors`.

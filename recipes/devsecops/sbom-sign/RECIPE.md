@@ -31,7 +31,7 @@ happens offline: no transparency log, no timestamp authority, no KMS.
 
 ## What you get
 
-- `report.md` and `report.json` in `runs/<timestamp>-sbom-sign/`.
+- `report.md` and `report.json` in `runs/<timestamp>-sbom-sign-<xxxx>/`.
 - The two SBOMs, the signature bundle, the public key, the verification log
   and the SHA-256 digests of the SBOMs, the bundle and the public key.
 - `metrics.components` (SBOM size) and `metrics.signature_verified` (the

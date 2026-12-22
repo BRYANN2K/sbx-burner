@@ -605,15 +605,6 @@ func TestLeftoverSandboxWarning(t *testing.T) {
 	}
 }
 
-func TestExpectedSandbox(t *testing.T) {
-	if got := expectedSandbox("20261122-015747-secrets-scan", "secrets-scan"); got != "lab-secrets-scan-015747" {
-		t.Fatalf("got %q", got)
-	}
-	if expectedSandbox("bad", "x") != "" {
-		t.Fatal("invalid run id accepted")
-	}
-}
-
 func TestOpenPathRefusesOutsideRuns(t *testing.T) {
 	if msg := openPath("/etc/passwd", "/runs", true); !strings.HasPrefix(msg, "not opened") {
 		t.Fatalf("opened outside runs: %q", msg)
@@ -1230,9 +1221,27 @@ func TestKeptRunIsRecorded(t *testing.T) {
 	l := newLive(engine.RunOptions{Recipe: "devsecops/secrets-scan", Agent: "codex", Keep: true, RunsDir: "/runs"}, time.Now())
 	l.add(events.Event{Type: "step", Name: "create", Status: "start", RunID: "20261122-012942-secrets-scan"})
 	recordKept(context.Background(), l)
+	if list, _ := sandboxes.Load(home); len(list) != 0 {
+		t.Fatalf("recorded before the create succeeded: %+v", list)
+	}
+	l.add(events.Event{Type: "step", Name: "create", Status: "ok", RunID: "20261122-012942-secrets-scan"})
+	recordKept(context.Background(), l)
 	list, _ := sandboxes.Load(home)
 	if len(list) != 1 || list[0].Name != "lab-secrets-scan-012942" || list[0].RunDir != "/runs/20261122-012942-secrets-scan" {
 		t.Fatalf("recorded %+v", list)
+	}
+}
+
+func TestKeptRunWhoseCreateFailedIsNotRecorded(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("BURNER_HOME", home)
+	l := newLive(engine.RunOptions{Recipe: "devsecops/secrets-scan", Agent: "codex", Keep: true, RunsDir: "/runs"}, time.Now())
+	id := "20261122-012942-secrets-scan-0a1b"
+	l.add(events.Event{Type: "step", Name: "create", Status: "start", RunID: id})
+	l.add(events.Event{Type: "step", Name: "create", Status: "fail", RunID: id})
+	recordKept(context.Background(), l)
+	if list, _ := sandboxes.Load(home); len(list) != 0 {
+		t.Fatalf("another run's sandbox was recorded: %+v", list)
 	}
 }
 

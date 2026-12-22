@@ -174,9 +174,10 @@ func (m model) viewSandboxes() string {
 	return b.String()
 }
 
-// recordKept remembers the sandbox of a run kept with --keep.
+// recordKept remembers the sandbox of a run kept with --keep. A run whose
+// create failed has none of its own: the name may be another run's.
 func recordKept(ctx context.Context, l *liveModel) {
-	if !l.opts.Keep || l.runID == "" {
+	if !l.opts.Keep || l.runID == "" || !l.created {
 		return
 	}
 	_ = sandboxes.Add(catalog.Home(), sandboxes.Entry{

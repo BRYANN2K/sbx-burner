@@ -31,7 +31,7 @@ and says where a licence is unknown instead of guessing.
 
 ## What you get
 
-- `report.md` and `report.json` in `runs/<timestamp>-license-compliance/`.
+- `report.md` and `report.json` in `runs/<timestamp>-license-compliance-<xxxx>/`.
 - One finding per shipped component with a denied licence, with the SPDX id,
   the component and what to do.
 - Components with no declared licence, and components on the review list,

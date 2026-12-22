@@ -44,6 +44,9 @@ type State struct {
 	Findings map[string]events.Event
 	Done     *events.Event
 	RunID    string
+	// Created is true once this run's own `sbx create` succeeded. A run whose
+	// create failed has no sandbox of its own: the name may be another run's.
+	Created bool
 }
 
 // Run executes the engine with --events - and renders the stream.
@@ -87,6 +90,12 @@ func handle(e events.Event, runsDir string, st *State, opts Options) {
 		Render(opts.Out, e)
 	}
 	switch e.Type {
+	case "step":
+		if e.Name == "create" && e.Status == "ok" {
+			st.mu.Lock()
+			st.Created = true
+			st.mu.Unlock()
+		}
 	case "finding":
 		st.mu.Lock()
 		st.Findings[e.ID] = e

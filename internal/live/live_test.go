@@ -2,6 +2,7 @@ package live
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -52,5 +53,20 @@ func TestToolLineIsOneTrimmedLineWithoutTheKind(t *testing.T) {
 	}
 	if got := ToolLine("permission", "auto-allowed once", 80); got != "  › permission: auto-allowed once" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestCreatedIsSetOnlyByASuccessfulCreate(t *testing.T) {
+	opts := Options{Out: io.Discard}
+	st := &State{pending: map[string]events.Event{}, answered: map[string]bool{}, Findings: map[string]events.Event{}}
+	id := "20261222-014805-agent-dev-0a1b"
+	handle(events.Event{Type: "step", Name: "create", Status: "start", RunID: id}, "/runs", st, opts)
+	handle(events.Event{Type: "step", Name: "create", Status: "fail", RunID: id}, "/runs", st, opts)
+	if st.Created {
+		t.Fatal("a failed create counts as a sandbox of this run")
+	}
+	handle(events.Event{Type: "step", Name: "create", Status: "ok", RunID: id}, "/runs", st, opts)
+	if !st.Created {
+		t.Fatal("a successful create is not seen")
 	}
 }

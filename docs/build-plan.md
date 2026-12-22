@@ -92,7 +92,7 @@ dates that include today.
   that must already be in scope; `--demo` runs the recipe's bundled lab.
   The user's container shares the sandbox egress policy, agent API host
   included.
-- The runner builds a workspace in `runs/<timestamp>-<name>/workspace/` and
+- The runner builds a workspace in `runs/<timestamp>-<name>-<xxxx>/workspace/` and
   mounts it read-write at the same absolute path in the sandbox. It contains:
   `AGENTS.md` (the recipe's file), `TASK.md` (run facts and scope summary),
   `CLAUDE.md` (imports both, Claude only), `.lab/scope.json`,

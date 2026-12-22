@@ -31,7 +31,7 @@ report dozens of hits per file; the report keeps the few that matter on top.
 
 ## What you get
 
-- `report.md` and `report.json` in `runs/<timestamp>-iac-scan/`.
+- `report.md` and `report.json` in `runs/<timestamp>-iac-scan-<xxxx>/`.
 - One finding per root cause, with tool, rule ID, `file:line`, severity and
   the exact change that fixes it.
 - Exposures and hygiene items counted separately in `metrics`.

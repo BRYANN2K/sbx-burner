@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -160,20 +159,6 @@ func killedAfterWait(cmd *exec.Cmd, err error) bool {
 	}
 	ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus)
 	return ok && ws.Signaled() && ws.Signal() == syscall.SIGKILL
-}
-
-// SandboxName is the sandbox the runner creates for a run id
-// (YYYYMMDD-HHMMSS-recipe -> lab-recipe-HHMMSS).
-func SandboxName(runID string) string {
-	parts := strings.SplitN(runID, "-", 3)
-	if len(parts) != 3 || len(parts[1]) != 6 {
-		return ""
-	}
-	base := "lab-" + parts[2]
-	if len(base) > 48 {
-		base = base[:48]
-	}
-	return strings.TrimRight(base, "-") + "-" + parts[1]
 }
 
 // ExecInterruptible runs the engine without a terminal. Cancelling ctx

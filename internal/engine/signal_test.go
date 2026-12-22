@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -66,18 +65,5 @@ func TestCleanupTimeoutIsReported(t *testing.T) {
 	go func() { time.Sleep(100 * time.Millisecond); cancel() }()
 	if _, err := ExecStreams(ctx, dir, nil, nil, io.Discard, io.Discard); !errors.Is(err, ErrCleanupTimeout) {
 		t.Fatalf("err = %v, want ErrCleanupTimeout", err)
-	}
-}
-
-func TestSandboxNameMatchesTheRunner(t *testing.T) {
-	cases := map[string]string{
-		"20261122-015445-secrets-scan":               "lab-secrets-scan-015445",
-		"20261122-015445-" + strings.Repeat("a", 60): "lab-" + strings.Repeat("a", 44) + "-015445",
-		"junk": "",
-	}
-	for in, want := range cases {
-		if got := SandboxName(in); got != want {
-			t.Errorf("SandboxName(%q) = %q, want %q", in, got, want)
-		}
 	}
 }

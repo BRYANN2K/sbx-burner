@@ -218,7 +218,7 @@ You can add notes for the agent, stream what it does, and answer its questions. 
 ## 7. Read the result
 
 ```
-runs/<timestamp>-<recipe>/
+runs/<YYYYMMDD>-<HHMMSS>-<recipe>-<xxxx>/
 ├── report.md     # human report
 └── report.json   # same data, machine readable
 ```

@@ -1,0 +1,32 @@
+{
+  "id": "unique-run-names",
+  "title": "give each run its own sandbox name and run folder",
+  "type": "fix",
+  "scope": "runner",
+  "breaking": "",
+  "acceptance": "python3 -m unittest discover -s {dir} -p '*_test.py' -v",
+  "depends_on": [],
+  "files": [
+    "lab/**",
+    "internal/**",
+    "cmd/burner/**",
+    "docs/**",
+    "scripts/**",
+    "tests/**"
+  ],
+  "docs": [
+    "docs/evidence-and-reports.md"
+  ],
+  "risk": "medium",
+  "max_attempts": 6,
+  "max_cost_usd": 10.0,
+  "questions": [],
+  "try": {
+    "command": "python3 -m unittest discover -s tests/acceptance/unique-run-names -p '*_test.py' -v",
+    "scenarios": [
+      "Start burner run dev/agent-dev twice in the same second on a small repository: both runs finish and give their patch.",
+      "Failure path: start the same recipe again while a first run works, then stop the second one with Ctrl+C: sbx ls still shows the sandbox of the first run, and that run finishes."
+    ]
+  },
+  "max_diff_lines": 500
+}

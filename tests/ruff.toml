@@ -1,7 +1,7 @@
 # Same rules as ../pyproject.toml, with one exception.
 # tests/acceptance/qa-scenarios/, tests/acceptance/qa-a11y/,
 # tests/acceptance/ux-persona/, tests/acceptance/ux-design/, tests/acceptance/agent-dev/, tests/acceptance/playwright-image/,
-# tests/acceptance/doctor-docker-api/, tests/acceptance/exec/, tests/acceptance/app-toolchain/, tests/acceptance/agent-dev-toolchain/, tests/acceptance/agent-cost/ and tests/acceptance/agent-account-wall/ are locked
+# tests/acceptance/doctor-docker-api/, tests/acceptance/exec/, tests/acceptance/app-toolchain/, tests/acceptance/agent-dev-toolchain/, tests/acceptance/agent-cost/, tests/acceptance/agent-account-wall/ and tests/acceptance/unique-run-names/ are locked
 # by Stip (hash-checked) and were
 # approved with hand-wrapped argument lists that `ruff format` would rewrite.
 # They are still linted; only the format check skips them. Remove this file
@@ -10,5 +10,10 @@ extend = "../pyproject.toml"
 # Keep `lab` and `tests` first-party for import sorting, as from the root.
 src = [".."]
 
+# tests/acceptance/unique-run-names/ was approved with a zip() without strict= (B905), over two lists whose
+# length the test asserts first. The file is locked, so that one rule is off for that one file.
+[lint.extend-per-file-ignores]
+"acceptance/unique-run-names/*.py" = ["B905"]
+
 [format]
-exclude = ["acceptance/qa-scenarios/*.py", "acceptance/qa-a11y/*.py", "acceptance/ux-persona/*.py", "acceptance/ux-design/*.py", "acceptance/agent-dev/*.py", "acceptance/playwright-image/*.py", "acceptance/doctor-docker-api/*.py", "acceptance/exec/*.py", "acceptance/app-toolchain/*.py", "acceptance/agent-dev-toolchain/*.py", "acceptance/agent-cost/*.py", "acceptance/agent-account-wall/*.py"]
+exclude = ["acceptance/qa-scenarios/*.py", "acceptance/qa-a11y/*.py", "acceptance/ux-persona/*.py", "acceptance/ux-design/*.py", "acceptance/agent-dev/*.py", "acceptance/playwright-image/*.py", "acceptance/doctor-docker-api/*.py", "acceptance/exec/*.py", "acceptance/app-toolchain/*.py", "acceptance/agent-dev-toolchain/*.py", "acceptance/agent-cost/*.py", "acceptance/agent-account-wall/*.py", "acceptance/unique-run-names/*.py"]

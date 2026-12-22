@@ -5,7 +5,7 @@ target: the global policy, plus the agent's API hosts, plus the ACP
 adapter's install hosts for the install window only. The ACP adapter is
 installed like a run does, then burner's bridge runs in probe mode
 (initialize + session/new, no prompt) and writes the model list. The
-sandbox is always removed.
+sandbox is always removed, unless its name was taken by another run.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import os
+import secrets as _secrets
 import shutil
 import subprocess
 import tempfile
@@ -38,9 +39,10 @@ class ProbeError(Exception):
         self.code = code
 
 
-def sandbox_name(agent: str, now: _dt.datetime | None = None) -> str:
+def sandbox_name(agent: str, now: _dt.datetime | None = None, suffix: str | None = None) -> str:
     now = now or _dt.datetime.now()
-    return f"lab-models-{agent}-{now.strftime('%H%M%S')}"
+    # Two probes of the same second must not share a sandbox (as lab/runner.py).
+    return f"lab-models-{agent}-{now.strftime('%H%M%S')}-{suffix or _secrets.token_hex(2)}"
 
 
 def steps(agent: sbx.Agent, sandbox: str, workspace: str, bridge: str, transcript: str) -> list[tuple[str, list[str], int]]:
@@ -105,6 +107,10 @@ def probe(agent_name: str, bridge: str, *, run: Run = subprocess.run, log: Calla
             except subprocess.TimeoutExpired as exc:
                 raise ProbeError(f"{name} timed out after {timeout} s") from exc
             if res.returncode != 0 and not name.startswith("policy-close"):
+                if name == "create" and sbx.name_exists(f"{res.stdout or ''}\n{res.stderr or ''}", sandbox):
+                    # The name was taken before this probe asked for it: not its sandbox.
+                    created = False
+                    raise ProbeError(f"create failed: the sandbox {sandbox} exists already and belongs to another run; it is left alone")
                 for line in (res.stderr or "").strip().splitlines()[-3:]:
                     log(f"{name}: {line[:200]}")
                 raise ProbeError(f"{name} failed (exit {res.returncode})")

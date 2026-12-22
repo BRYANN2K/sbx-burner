@@ -35,7 +35,7 @@ that show no focus, are listed for a human to check.
 
 ## What you get
 
-- `report.md` and `report.json` in `runs/<timestamp>-a11y/`.
+- `report.md` and `report.json` in `runs/<timestamp>-a11y-<xxxx>/`.
 - `report.json` holds the counts under `metrics`: `a11y_critical`,
   `a11y_serious`, `a11y_moderate`, `a11y_minor` (violating elements, not
   rules) and `a11y_pages` (pages checked).

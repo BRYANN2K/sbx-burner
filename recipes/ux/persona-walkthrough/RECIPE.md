@@ -50,7 +50,7 @@ whether a given person gets to the end.
 
 ## What you get
 
-- `report.md` and `report.json` in `runs/<timestamp>-persona-walkthrough/`.
+- `report.md` and `report.json` in `runs/<timestamp>-persona-walkthrough-<xxxx>/`.
 - `report.json` holds three counts under `metrics`: `walks` (persona and
   journey pairs walked), `walks_completed` (walks the persona finished) and
   `frictions`.
