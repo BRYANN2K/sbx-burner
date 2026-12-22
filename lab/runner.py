@@ -2244,7 +2244,7 @@ def execute_plan(
     # closed and kit_open are what the account-wall steps really did (lab/wall.py).
     policy = {
         **plan.policy,
-        **{k: v for k, v in wall.read_state(run_dir / wall.STATE_FILE).items() if k in plan.policy or (k in ("kit_open", "unread") and v)},
+        **{k: v for k, v in wall.read_state(run_dir / wall.STATE_FILE).items() if k in plan.policy or (k == "kit_open" and v)},
     }
     if "account-wall" in wall_steps - wall_up:
         # The plan's open paths are a promise; without the step they are not what the sandbox had.

@@ -94,7 +94,6 @@ def test_close_denies_the_undeclared_kit_hosts_then_the_paths_then_checks(monkey
         "closed": ["mcp-proxy.anthropic.com:443", "*.claude.ai:443"],
         "kit_open": [],
         "later": ["deb.debian.org:80"],
-        "unread": [],
     }
     wall.close_later("s", state)
     assert calls[-1] == ["policy", "deny", "network", "--sandbox", "s", "deb.debian.org:80"]
@@ -135,18 +134,18 @@ def test_close_fails_closed(monkeypatch, tmp_path, kw):
         [{"name": "kit:s", "decision": "allow", "resource_type": "network", "resources": ["mcp-proxy.anthropic.com:443"]}],
     ],
 )
-def test_kit_rules_that_do_not_open_the_provider_are_said_and_the_paths_are_still_closed(monkeypatch, tmp_path, rules):
-    calls = _fake(monkeypatch, rules=rules)
-    wall.close("s", "claude", ["api.anthropic.com:443"], [], tmp_path / "w.json")
-    assert [c for c in calls if "--path" in c] and [c[1] for c in calls][-3:] == ["check", "check", "check"]
-    assert wall.read_state(tmp_path / "w.json")["unread"] == [wall.no_kit_rule_warning("claude")]
+def test_kit_rules_that_do_not_open_the_provider_stop_the_run(monkeypatch, tmp_path, rules):
+    """A built-in kit always opens its provider: without that rule, burner cannot tell what else the kit opened."""
+    _fake(monkeypatch, rules=rules)
+    with pytest.raises(wall.WallError, match="no kit rule of the sandbox opens claude's provider"):
+        wall.close("s", "claude", ["api.anthropic.com:443"], [], tmp_path / "w.json")
+    assert wall.read_state(tmp_path / "w.json")["closed"] == []
 
 
-def test_kit_rules_that_open_the_provider_give_no_warning(monkeypatch, tmp_path):
-    _fake(monkeypatch)
-    wall.close("s", "claude", ["api.anthropic.com:443"], [], tmp_path / "w.json")
+def test_an_agent_without_a_table_needs_no_kit_rule(monkeypatch, tmp_path):
+    _fake(monkeypatch, rules=[])
     wall.close("s", "cursor", [], [], tmp_path / "c.json")
-    assert wall.read_state(tmp_path / "w.json")["unread"] == [] == wall.read_state(tmp_path / "c.json")["unread"]
+    assert wall.read_state(tmp_path / "c.json")["kit_open"] == []
 
 
 def test_an_agent_without_a_table_closes_nothing_and_lists_what_its_kit_opens(monkeypatch, tmp_path):

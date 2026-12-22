@@ -113,7 +113,6 @@ def render_markdown(report: dict[str, Any]) -> str:
         )
     if policy.get("paths") and policy.get("kit_open"):
         out.append(f"- Warning: kit wildcards that cover a declared host stay open: {', '.join(policy['kit_open'])}")
-    out += [f"- Warning: {text}" for text in policy.get("unread") or []]
     cost = (report.get("metrics") or {}).get("cost_usd")
     if cost is not None:
         out.append(f"- Agent cost: ${cost:.2f}")
