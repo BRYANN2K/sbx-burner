@@ -245,5 +245,5 @@ python -m lab run <recipe> [--scope file] [--agent claude|codex]
 ```
 
 - Python 3.11+, standard library only.
-- Output: `runs/<timestamp>-<recipe>/report.md` and `report.json`.
+- Output: `runs/<YYYYMMDD>-<HHMMSS>-<recipe>-<xxxx>/report.md` and `report.json`. `<xxxx>` is 4 random hex digits, see [Evidence and reports](evidence-and-reports.md#run-ids-and-sandbox-names).
 - It checks the agent credential, builds the sandbox, applies the network policy from the scope, starts the agent, collects evidence and writes the report.

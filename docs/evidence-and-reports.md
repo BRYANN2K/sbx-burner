@@ -43,11 +43,30 @@ Reports are redacted before they are written:
 ## Report files
 
 ```
-runs/<timestamp>-<recipe>/
+runs/<YYYYMMDD>-<HHMMSS>-<recipe>-<xxxx>/
 ├── report.md     # for people
 ├── report.json   # for tools
 └── evidence/     # raw artifacts the report cites
 ```
+
+## Run ids and sandbox names
+
+Every run has an id, and the run folder has the id's name:
+
+| | Shape | Example |
+| --- | --- | --- |
+| Run id, run folder | `<YYYYMMDD>-<HHMMSS>-<recipe>-<xxxx>` | `20261222-014805-agent-dev-3f9a` |
+| Sandbox | `lab-<recipe>-<HHMMSS>-<xxxx>` | `lab-agent-dev-014805-3f9a` |
+| Snapshot, for a recipe that asks for one | `lab-<recipe>:<YYYYMMDD>-<HHMMSS>-<xxxx>` | `lab-agent-dev:20261222-014805-3f9a` |
+
+- `<YYYYMMDD>-<HHMMSS>` is the local time the run was planned and `<recipe>` is the recipe's name without its category.
+- `<xxxx>` is 4 random hex digits, the same in the id, the sandbox and the snapshot of one run. Two runs of one recipe started in the same second, with the same `--runs-dir`, get different digits: each has its own run folder and its own sandbox.
+- In the sandbox's name, `lab-<recipe>` is cut at 48 characters.
+- The id is the `id` under `run` in `report.json`, next to `sandbox`, and the `run_id` of every event. To find the folder of a run you started, read it from the plan (`run dir:`) or from the `report` path of the `done` event. Do not search for `*-<recipe>`: the digits come last.
+- `burner exec` uses the same shape with `exec` in place of the recipe: `<YYYYMMDD>-<HHMMSS>-exec-<xxxx>` and `lab-exec-<HHMMSS>-<xxxx>`. A preview has no digits: `<YYYYMMDD>-<HHMMSS>-preview` and `lab-preview-<HHMMSS>`.
+- Run folders made before the digits (`<YYYYMMDD>-<HHMMSS>-<recipe>`) stay as they are and can live next to the new ones. `burner` still finds their sandbox, `lab-<recipe>-<HHMMSS>`.
+
+A run only removes its own sandbox. If `sbx create` answers that the name exists already, the sandbox belongs to another run: the run fails at the step `create`, says so with the sandbox's name, and calls no `sbx rm`, with or without `--keep`. After any other failure of `sbx create`, or a timeout, the run removes its sandbox as usual, because the create may have left one. `burner models --refresh` follows the same rule for its sandbox, `lab-models-<agent>-<HHMMSS>-<xxxx>`.
 
 `report.json` has these top-level keys: `recipe`, `agent`, `scope`, `started`, `finished`, `findings`, `hypotheses`, `contacts`. <!-- TODO(verify): align key names with the runner schema once lab/ lands. -->
 
