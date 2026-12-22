@@ -1156,3 +1156,27 @@ def test_approval_status_never_approves_a_missing_kit(monkeypatch):
     monkeypatch.setitem(sbx.AGENTS, "devin", dataclasses.replace(sbx.AGENTS["devin"], mixin_kit="kits/agent-devin-missing"))
     row = next(r for r in approve.status() if r["agent"] == "devin")
     assert row["approved"] is False and "is missing" in row["error"]
+
+
+@pytest.mark.parametrize("fail", ["close", "close-later", "allow"])
+def test_keep_does_not_keep_a_sandbox_whose_account_wall_is_not_up(make_recipe, repo, tmp_path, fail):
+    plan = _plan(make_recipe(), repo, tmp_path, keep=True)
+    fake = FakeSbx(plan, fail=fail)
+    assert runner.execute_plan(plan, execute=fake, log=lambda _: None) == runner.EXIT_RUN_FAILED
+    assert fake.calls[-1] == sbx.rm(plan.sandbox)
+    assert not [c for c in fake.calls if c[1] == "exec"] or fail == "close-later"
+
+
+@pytest.mark.parametrize(("fail", "applied"), [("create", False), ("allow", False), ("close", False), ("close-later", True), (None, True)])
+def test_the_report_claims_an_account_wall_only_when_it_was_applied(make_recipe, repo, tmp_path, fail, applied):
+    plan = _plan(make_recipe(), repo, tmp_path)
+    runner.execute_plan(plan, execute=FakeSbx(plan, fail=fail), log=lambda _: None)
+    policy = json.loads((plan.run_dir / "report.json").read_text())["run"]["policy"]
+    md = (plan.run_dir / "report.md").read_text()
+    assert policy["closed"] == [] and plan.policy["paths"]
+    if applied:
+        assert policy["paths"] == plan.policy["paths"] and "wall" not in policy
+        assert "open provider paths" in md and "not applied" not in md
+    else:
+        assert policy["paths"] == {} and policy["wall"] == "not applied"
+        assert "open provider paths" not in md and "Account wall: not applied" in md
