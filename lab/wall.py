@@ -70,6 +70,13 @@ def no_table_warning(agent: str) -> str:
     )
 
 
+def no_kit_rule_warning(agent: str) -> str:
+    return (
+        f"No kit rule of the sandbox opens {agent}'s provider (sbx policy ls), so burner could not tell which hosts the kit opened: "
+        "the provider's paths were closed and checked, but hosts that only the kit opened may still be open."
+    )
+
+
 def open_paths(agent: str) -> dict[str, list[str]]:
     return {host: list(paths) for host, paths in OPEN_PATHS.get(agent, {}).items()}
 
@@ -205,9 +212,14 @@ def _deny(argv: list[str], what: str) -> None:
 
 def close(sandbox: str, agent: str, declared: list[str], later: list[str], state: Path) -> None:
     """Close the kit's undeclared hosts and the provider's account paths, then check; raises WallError."""
-    result: dict[str, list[str]] = {"closed": [], "kit_open": [], "later": []}
+    result: dict[str, list[str]] = {"closed": [], "kit_open": [], "later": [], "unread": []}
     try:
         opened = kit_hosts(sandbox)
+        if has_table(agent) and not any(_covers(h, p) for h in opened for p in OPEN_PATHS[agent]):
+            # A built-in kit always opens its provider, so the kit's rules were not understood (another name,
+            # another field). The paths are still closed and checked below; the kit's other hosts cannot be told.
+            result["unread"] = [no_kit_rule_warning(agent)]
+            print(f"account wall: {result['unread'][0]}", file=sys.stderr)
         declared = declared + list(OPEN_PATHS.get(agent, {}))  # the provider's hosts stay, path by path
         extra = [h for h in opened if not any(_covers(d, h) for d in declared)]
         # A kit wildcard that covers a declared host cannot be denied without closing that host too.
