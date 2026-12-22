@@ -26,8 +26,13 @@ import os  # noqa: E402
 import shutil  # noqa: E402
 
 PLACEHOLDER_IMAGE = "registry.example.invalid/ci/placeholder:1"
+# Each side plans on its own: the second and the 4 random hex digits of a run differ. Masked, in this order: the run id
+# (<YYYYMMDD>-<HHMMSS>-<recipe>-<xxxx>), the snapshot tag (lab-<recipe>:<YYYYMMDD>-<HHMMSS>-<xxxx>), the sandbox
+# (lab-<recipe>-<HHMMSS>-<xxxx>) and any other timestamp.
+RUN_ID = re.compile(r"\d{8}-\d{6}-([a-z0-9-]+?)-[0-9a-f]{4}(?![a-z0-9-])")
+SNAPSHOT = re.compile(r"(lab-[a-z0-9-]+):\d{8}-\d{6}-[0-9a-f]{4}(?![a-z0-9-])")
+SANDBOX = re.compile(r"(lab-[a-z0-9-]+)-\d{6}-[0-9a-f]{4}(?![a-z0-9-])")
 TS = re.compile(r"\d{8}-\d{6}")
-SANDBOX = re.compile(r"(lab-[a-z0-9-]+)-\d{6}")
 
 
 FIXTURES = (
@@ -106,7 +111,9 @@ def variants(rec, scope: Path | None, supported: str, root: Path) -> list[tuple[
 
 def norm(text: str) -> str:
     lines = [line for line in text.splitlines() if not line.startswith("catalog: ")]
-    return SANDBOX.sub(r"\1-TS", TS.sub("TS", "\n".join(lines)))
+    text = RUN_ID.sub(r"TS-\1-XXXX", "\n".join(lines))
+    text = SNAPSHOT.sub(r"\1:TS-XXXX", text)
+    return TS.sub("TS", SANDBOX.sub(r"\1-TS-XXXX", text))
 
 
 def main() -> int:
