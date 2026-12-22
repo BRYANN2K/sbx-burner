@@ -487,7 +487,9 @@ func cmdRun(ctx context.Context, catalogFlag string, args []string, stderr io.Wr
 	if err != nil {
 		return fail(stderr, exitFailed, err)
 	}
-	if o.Keep && st != nil && st.RunID != "" {
+	// Only a sandbox this run created is kept: when the create failed, the
+	// name may be another run's, and `burner burn` must never reach it.
+	if o.Keep && st != nil && st.RunID != "" && st.Created {
 		recordKept(st.RunID, o, r.ID)
 	}
 	if o.ACP && st != nil && st.Done != nil && st.Done.Report != "" {

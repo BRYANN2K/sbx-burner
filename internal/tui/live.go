@@ -36,6 +36,7 @@ type liveModel struct {
 	note    textinput.Model
 	notes   bool
 	runID   string
+	created bool // this run's own `sbx create` succeeded
 	done    *events.Event
 	exit    int
 	err     error
@@ -205,6 +206,9 @@ func (l *liveModel) add(e events.Event) {
 		if strings.HasPrefix(e.Name, "policy-close:") {
 			l.closeStep(e)
 			return
+		}
+		if e.Name == "create" && e.Status == "ok" {
+			l.created = true
 		}
 		if e.Status == "start" {
 			l.stepAt[e.Name] = len(l.log)
