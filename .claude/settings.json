@@ -5,11 +5,10 @@
       "Write(**/tests/acceptance/**)",
       "Edit(**/.stip/specs/**)",
       "Write(**/.stip/specs/**)",
-      "Bash(*stip.py approve*)",
       "Bash(*stip.py answer*)",
-      "Bash(*stip.py reject*)",
       "Bash(*stip.py accept*)",
-      "Bash(gh pr merge*)"
+      "Bash(gh pr merge*)",
+      "Bash(*stip.py protect*)"
     ]
   }
 }

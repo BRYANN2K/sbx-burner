@@ -4,7 +4,6 @@
   "check": "bash scripts/check.sh",
   "max_parallel": 3,
   "max_attempts": 6,
-  "max_cost_usd": 10.0,
   "max_diff_lines": 400,
   "agents": {
     "builder": [
